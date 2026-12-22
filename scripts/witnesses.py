@@ -30,6 +30,7 @@ b_M = b_T), and writes nothing at all if there is any CONFLICT.  Exits 1 if
 any CONFLICT is found.
 """
 
+from contextlib import ExitStack
 import os
 import sys
 import argparse
@@ -38,7 +39,7 @@ from collections import defaultdict
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 from run_parallel import (COLUMNS, NULL, ORDERINGS, read_data,  # noqa: E402
-                          merge_write, b_values, load_witnesses)
+                          data_lock, write_data, b_values, load_witnesses)
 
 WITNESS_DIR = os.path.join(REPO_ROOT, "data", "witnesses")
 
@@ -101,9 +102,16 @@ def main():
     for label in set(best) | set(errors):
         by_degree[int(label.split("T", 1)[0])].append(label)
 
+    # Acquire in degree order and retain the locks through the conflict
+    # check and the write. Never re-lock a file already held by this process.
+    with ExitStack() as locks:
+        process(args, offs, best, errors, by_degree, locks)
+
+
+def process(args, offs, best, errors, by_degree, locks):
     tally = defaultdict(int)
     raise_labels = []
-    pending = []          # (path, {label: four values}) to write if --apply
+    pending = []
     for n in sorted(by_degree):
         path = os.path.join(args.data_dir, f"degree{n}.txt")
         if not os.path.exists(path):
@@ -111,9 +119,11 @@ def main():
                 print(f"[MISSING ] {label}: {path} not found")
                 tally["missing"] += 1
             continue
+        if args.apply:
+            locks.enter_context(data_lock(path))
         header, types, rows = read_data(path)
         idx = {r[0]: r for r in rows}
-        updates = {}
+        changed = False
         for label in sorted(by_degree[n], key=lambda s: int(s.split("T", 1)[1])):
             for msg in errors.get(label, []):
                 print(f"[ERROR   ] {label}: {msg}")
@@ -133,9 +143,11 @@ def main():
                 raise_labels.append(label)
             if verdict == "settles" and args.apply:
                 bM, bT = int(stored[0]), int(stored[1])
-                updates[label] = b_values(bM, bT, bT, bT)
-        if updates:
-            pending.append((path, updates))
+                for off, value in zip(offs, b_values(bM, bT, bT, bT)):
+                    row[off] = value
+                changed = True
+        if changed:
+            pending.append((path, header, types, rows))
 
     if args.write_labels is not None:
         with open(args.write_labels, "w", encoding="utf-8") as fh:
@@ -147,8 +159,8 @@ def main():
             print("\n--apply: NOTHING written, because there are conflicts. "
                   "Resolve them first.")
         else:
-            for path, updates in pending:
-                merge_write(path, updates, offs)
+            for item in pending:
+                write_data(*item)
             print(f"\n--apply: wrote {tally.get('settles', 0)} row(s) in "
                   f"{len(pending)} file(s).")
 

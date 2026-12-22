@@ -51,7 +51,10 @@ write every successful result before exiting nonzero.
 
 Each write re-reads the degree file and changes only the cells this run
 computed, under an exclusive lock (data/.degree<n>.txt.lock), so a disc run
-and a prp run on the same files can safely run at the same time.
+and a prp run on the same files can safely run at the same time on a
+filesystem with working flock. Use one writer where fcntl is unavailable.
+A changed block is checked against the original snapshot even with
+--force-overwrite. Re-run a conflicting group to use the current data.
 
 All of the mathematics lives in magma/ -- see magma/README.md. This script
 knows only two things about it: how to invoke an entry point, and how to turn
@@ -59,6 +62,7 @@ knows only two things about it: how to invoke an entry point, and how to turn
 """
 
 import os
+import re
 import sys
 import ast
 import argparse
@@ -199,6 +203,8 @@ def read_data(path):
     if len(lines) < 2:
         raise ValueError(f"{path}: too short to be a valid data file.")
     header, types = lines[0], lines[1]
+    if header.split("|") != COLUMNS:
+        raise ValueError(f"{path}: unexpected column names or order")
     rows = []
     for ln in lines[2:]:
         if ln.strip() == "":
@@ -236,6 +242,7 @@ def data_lock(path):
     inode would protect nothing.  Without fcntl (Windows) this is a no-op.
     """
     if fcntl is None:
+        print("WARNING: fcntl unavailable, use only one writer.", file=sys.stderr)
         yield
         return
     d, base = os.path.split(os.path.abspath(path))
@@ -248,23 +255,42 @@ def data_lock(path):
 
 
 def merge_write(path, updates, offsets):
-    """Re-read path, set row[offsets] := updates[label], write it back.
+    """Apply pending label -> (original, proposed) blocks under one lock.
 
-    The whole transaction runs under data_lock, and only the cells this run
-    computed are touched.  So a disc run and a prp run on the same degree
-    file (or two runs on disjoint chunks) no longer overwrite each other's
-    results, which plain read-at-start / write-everything did.
+    Accept identical concurrent writes. A concurrent change to another
+    block is irrelevant. If this block changed, keep the current value
+    and return a conflict for a fresh retry, even for --force-overwrite.
     """
     if not updates:
-        return
+        return {}
+    conflicts = {}
+    remaining = set(updates)
+    changed = False
     with data_lock(path):
         header, types, rows = read_data(path)
-        for r in rows:
-            vals = updates.get(r[0])
-            if vals is not None:
-                for off, v in zip(offsets, vals):
-                    r[off] = v
-        write_data(path, header, types, rows)
+        for row in rows:
+            label = row[0]
+            if label not in updates:
+                continue
+            if label not in remaining:
+                raise ValueError(f"{path}: duplicate label {label}")
+            remaining.remove(label)
+            before, proposed = updates[label]
+            current = [row[o] for o in offsets]
+            if current == proposed:
+                continue
+            if current != before:
+                conflicts[label] = (f"{label} changed on disk: was {before}, "
+                                    f"now {current}, proposed {proposed}")
+                continue
+            for off, value in zip(offsets, proposed):
+                row[off] = value
+            changed = True
+        for label in sorted(remaining):
+            conflicts[label] = f"{label} disappeared from {path}"
+        if changed:
+            write_data(path, header, types, rows)
+    return conflicts
 
 
 def label_index(label):
@@ -643,6 +669,9 @@ def run_chunk(args):
     # Phase 2 was skipped on purpose).  Its b_M/b_T are still returned.
     if phase1_only:
         provisional = set()
+    unexpected = (set(results) | set(errors)) - set(indices)
+    if unexpected:
+        raise ValueError(f"{outfile}: unexpected indices {sorted(unexpected)}")
     unfinished = [i for i in indices
                   if (i not in results or i in provisional) and i not in errors]
     return n, results, errors, seconds, unfinished, timed_out, provisional
@@ -690,7 +719,7 @@ def main():
                     help="Magma entry point filename, relative to --magma-dir "
                          "(default depends on --ordering)")
     ap.add_argument("--workdir", default=None,
-                    help="scratch dir for idx/out files (default: a temp dir)")
+                    help="parent directory for a private scratch directory")
     ap.add_argument("--timing-log", default=None, metavar="PATH",
                     help="append 'label seconds' for every computed group "
                          "(Magma CPU time), to find the slow ones")
@@ -767,6 +796,8 @@ def main():
                           "are found (default: <repo>/bconstant_mismatches.log)")
     args = ap.parse_args()
 
+    if min(args.workers, args.chunk_size, args.flush_every) < 1:
+        ap.error("--workers, --chunk-size and --flush-every must be positive")
     if args.verify_sample is not None and not args.verify:
         ap.error("--verify-sample only makes sense with --verify")
     if args.phase1_only and args.verify:
@@ -788,6 +819,10 @@ def main():
         with open(args.labels_file, encoding="utf-8") as fh:
             only_labels = {ln.split("#", 1)[0].strip() for ln in fh}
         only_labels.discard("")
+        bad = sorted(x for x in only_labels
+                     if not re.fullmatch(r"[1-9][0-9]*T[1-9][0-9]*", x))
+        if bad:
+            ap.error(f"malformed group label(s): {bad[:5]}")
     only_status = None
     if args.only_status is not None:
         only_status = {NULL if c.strip().upper() == "N" else c.strip()
@@ -808,9 +843,6 @@ def main():
                      f"ignored" if werrors else ""))
 
     degrees = parse_degrees(args.degrees)
-    workdir = os.path.abspath(
-        args.workdir or tempfile.mkdtemp(prefix=f"{args.ordering}_work_"))
-    os.makedirs(workdir, exist_ok=True)
 
     print(f"[cfg ] ordering={args.ordering}  columns={cfg['cols']}  "
           f"entry={entry_path}")
@@ -828,6 +860,9 @@ def main():
             continue
         header, types, rows = read_data(path)
         idx_to_row = {label_index(r[0]): r for r in rows}
+        if len(idx_to_row) != len(rows) or any(
+                r[0] != f"{n}T{i}" for i, r in idx_to_row.items()):
+            raise ValueError(f"{path}: duplicate or wrong degree label")
         known_labels.update(r[0] for r in rows)
         state[n] = dict(path=path, header=header, types=types,
                         rows=rows, idx_to_row=idx_to_row, updates={})
@@ -909,6 +944,12 @@ def main():
         return
     n_requested = sum(len(c) for _, c in tasks)
 
+    # Each invocation owns its scratch files, even under a shared --workdir.
+    if args.workdir:
+        os.makedirs(args.workdir, exist_ok=True)
+    workdir = os.path.abspath(tempfile.mkdtemp(
+        prefix=f"{args.ordering}_work_", dir=args.workdir))
+
     # --- Run in parallel; merge + flush as chunks finish --------------------
     mode = "VERIFY (nothing will be written)" if args.verify else "fill"
     print(f"\nLaunching {len(tasks)} chunks on {args.workers} workers "
@@ -962,6 +1003,22 @@ def main():
     def log_line(path, line):
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
+
+    def flush(st):
+        pending = st["updates"]
+        conflicts = merge_write(st["path"], pending, target_offsets)
+        if args.retry_unresolved:
+            # Count successful fills only after the commit decision.
+            tally["filled"] += sum(
+                old[2] == NULL and new[2] != NULL
+                for label, (old, new) in pending.items()
+                if label not in conflicts)
+        pending.clear()  # No replay on a later chunk or the final flush.
+        for detail in conflicts.values():
+            tally["conflict"] += 1
+            mismatches.append(detail)
+            log_mismatch("CONCURRENT CONFLICT " + detail)
+            print(f"[CONCURRENT CONFLICT, not written] {detail}", flush=True)
 
     try:
         with ProcessPoolExecutor(max_workers=args.workers) as ex:
@@ -1089,11 +1146,14 @@ def main():
                                           and vals[2] != NULL)
                                 for off, v in zip(target_offsets, vals):
                                     row[off] = v
-                                st["updates"][row[0]] = list(vals)
+                                # A requeued result may replace a provisional
+                                # result before the next flush.
+                                prior = st["updates"].get(row[0])
+                                before = prior[0] if prior else old_cells
+                                st["updates"][row[0]] = (before, list(vals))
                                 if filled:
-                                    tally["filled"] += 1
                                     if not args.quiet:
-                                        print(f"[fill] {row[0]}: "
+                                        print(f"[pending fill] {row[0]}: "
                                               f"{cfg['cols'][2]}={vals[2]}, "
                                               f"{cfg['cols'][3]}={vals[3]}",
                                               flush=True)
@@ -1103,8 +1163,7 @@ def main():
                     if not args.verify and results:
                         if (done_chunks[n] % args.flush_every == 0
                                 or done_chunks[n] == expected[n]):
-                            merge_write(st["path"], st["updates"],
-                                        target_offsets)
+                            flush(st)
 
                     if args.quiet:
                         if (args.progress_every
@@ -1116,6 +1175,9 @@ def main():
                     else:
                         print(f"[ok  ] degree {n}: chunk {chunk[0]}..{chunk[-1]} "
                               f"({done_chunks[n]}/{expected[n]} chunks)")
+        if not args.verify:
+            for st in state.values():
+                flush(st)
     finally:
         if mlog[0] is not None:
             mlog[0].close()
@@ -1172,11 +1234,6 @@ def main():
         print("\nNo disagreements. Nothing was written.")
         return
 
-    # Final safety flush
-    for n, st in state.items():
-        if n in done_chunks:
-            merge_write(st["path"], st["updates"], target_offsets)
-
     # Exit status: 0 only if every requested group produced a result and
     # nothing conflicted.  Successful results are written above either way.
     problems = []
@@ -1224,7 +1281,7 @@ def parse_degrees(spec):
             out.extend(range(int(a), int(b) + 1))
         else:
             out.append(int(part))
-    return [d for d in out if d not in excluded]
+    return [d for d in dict.fromkeys(out) if d not in excluded]
 
 
 if __name__ == "__main__":
