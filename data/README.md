@@ -38,13 +38,15 @@ The three prp $b$ columns are `integer`, not `smallint`. prp $b$-constants of la
 
 ## Abstract groups
 
-`abstract/data.txt` has the prp columns only, for the abstract groups of the
-SmallGroups library: label `n.i` for `SmallGroup(n, i)`, as in GAP, Magma and
-the LMFDB. It covers every order up to 2000 except the orders above 500 that
-are divisible by 128, and the groups of larger order in the LMFDB that have a
-small group label (added with `python3 scripts/add_lmfdb_abstract_rows.py`,
-which leaves out labels such as `2016.a`). In the prp ordering the three b-constants depend only on
-the abstract group, so the values come from two places:
+`abstract/data.txt` has the prp columns only, for abstract groups, with
+their LMFDB labels: `n.i` for `SmallGroup(n, i)` (as in GAP and Magma), and
+labels such as `2016.a` for groups that are not in the small groups database.
+It covers every order up to 2000 except the orders above 500 that are
+divisible by 128, and every other group in the LMFDB (added with
+`python3 scripts/add_lmfdb_abstract_rows.py`). Rows are sorted by order, with
+the labels `n.i` of an order before its labels `n.a`, `n.b`, ... In the prp
+ordering the three b-constants depend only on the abstract group, so the
+values come from two places:
 
 * `python3 scripts/fill_abstract_data.py` copies them from the transitive
   groups in the degree files;

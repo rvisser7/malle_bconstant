@@ -308,6 +308,21 @@ def merge_write(path, updates, offsets, columns=COLUMNS):
     return conflicts
 
 
+def is_small_group_label(label):
+    """True for '96.3' (SmallGroup(96, 3)), False for '2016.a', a group in
+    data/abstract/data.txt that is not in the small groups database."""
+    return label.partition(".")[2].isdigit()
+
+
+def abstract_label_key(label):
+    """Sort key for data/abstract/data.txt: by order, then the labels n.i by
+    SmallGroup id, then labels such as n.a, ..., n.z, n.ba in LMFDB order."""
+    n, _, rest = label.partition(".")
+    if rest.isdigit():
+        return (int(n), 0, int(rest), "")
+    return (int(n), 1, len(rest), rest)
+
+
 def label_index(label):
     """'12T7' -> 7, and for an abstract group '96.3' -> 3."""
     return int(re.split(r"[T.]", label, maxsplit=1)[1])
@@ -897,11 +912,11 @@ def main():
         if not os.path.exists(path):
             sys.exit(f"error: {path} not found")
         header, types, rows = read_data(path, columns)
+        # Labels such as 2016.a are not in the small groups database, so
+        # Magma cannot build these groups: their rows are left as they are.
         for r in rows:
-            n_str, _, i_str = r[0].partition(".")
-            if not (n_str.isdigit() and i_str.isdigit()):
-                raise ValueError(f"{path}: bad abstract group label {r[0]!r}")
-            abstract_rows.setdefault(int(n_str), []).append(r)
+            if is_small_group_label(r[0]):
+                abstract_rows.setdefault(int(r[0].split(".")[0]), []).append(r)
         if args.degrees is None:
             args.degrees = ",".join(map(str, sorted(abstract_rows)))
 

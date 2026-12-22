@@ -45,6 +45,7 @@ class AbstractRunTests(unittest.TestCase):
                           ["4.2", N, N, N, N],
                           ["6.1", "2", "2", "2", "0"],
                           ["6.2", N, N, N, N],
+                          ["2016.a", N, N, N, N],     # not a small group
                       ])
 
     def run_parallel(self, *options):
@@ -69,7 +70,8 @@ class AbstractRunTests(unittest.TestCase):
         proc = self.run_parallel()
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(self.rows(), [["4", "5", "5", "1"], ["4", "6", "6", "1"],
-                                       ["2", "2", "2", "0"], ["6", "8", "8", "1"]])
+                                       ["2", "2", "2", "0"], ["6", "8", "8", "1"],
+                                       [N] * 4])
         calls = self.magma_calls()
         self.assertEqual(len(calls), 3)
         self.assertTrue(all(c.endswith("compute_prp_abstract.m") for c in calls))
@@ -83,7 +85,7 @@ class AbstractRunTests(unittest.TestCase):
     def test_orders_and_phase1_only(self):
         proc = self.run_parallel("--orders", "6", "--phase1-only")
         self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertEqual(self.rows()[2:], [["2", "2", "2", "0"], ["6", "8", N, "4"]])
+        self.assertEqual(self.rows()[2:4], [["2", "2", "2", "0"], ["6", "8", N, "4"]])
         self.assertEqual(self.rows()[:2], [[N] * 4] * 2)
 
         # A retry then settles b_W.

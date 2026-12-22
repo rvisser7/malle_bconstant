@@ -134,7 +134,13 @@ for n, count in enumerate(num_groups, start=1):
 # Rows for groups outside this range (such as those added from the LMFDB by
 # scripts/add_lmfdb_abstract_rows.py) are kept, in order of label
 rows += existing.values()
-rows.sort(key=lambda row: tuple(map(int, row.split("|")[0].split("."))))
+def label_key(row):
+    """By order, then the labels n.i by id, then labels such as n.a, n.ba"""
+    n, _, rest = row.split("|")[0].partition(".")
+    return (int(n), 0, int(rest), "") if rest.isdigit() else (int(n), 1, len(rest), rest)
+
+
+rows.sort(key=label_key)
 
 with open(data_file, "w", newline="\n") as f:
     f.write(header + "\n")

@@ -22,7 +22,8 @@ These are just some small Python utility files for working with the data in `../
   reports, `--degrees` limits the degrees).
 
 * `add_lmfdb_abstract_rows.py` adds a blank row to `../data/abstract/data.txt`
-  for every abstract group of order above 2000 in the LMFDB with a small group
-  label `n.i` (not `2016.a`, say), using `from lmfdb import db` like
-  `generate_degree32_file.py`. It never changes existing rows (`--dry-run`
-  only reports, `--labels-file` reads labels from a file instead).
+  for every abstract group in the LMFDB that is not in it yet, including
+  labels such as `2016.a` (`--small-group-labels-only` leaves those out). It
+  uses `from lmf import db` (lmfdb-lite), or `from lmfdb import db`. It never
+  changes existing rows (`--dry-run` only reports, `--labels-file` reads
+  labels from a file instead).

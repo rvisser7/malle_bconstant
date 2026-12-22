@@ -86,7 +86,9 @@ class RepositoryDataIntegrityTests(unittest.TestCase):
         path = os.path.join(rp.REPO_ROOT, "data", "abstract", "data.txt")
         header, types, rows = rp.read_data(path, rp.ABSTRACT_COLUMNS)
         self.assertEqual(types, "text|integer|integer|integer|smallint")
-        labels = [tuple(map(int, row[0].split("."))) for row in rows]
+        for row in rows:
+            self.assertRegex(row[0], r"^[1-9][0-9]*\.([1-9][0-9]*|[a-z]+)$")
+        labels = [rp.abstract_label_key(row[0]) for row in rows]
         self.assertEqual(labels, sorted(set(labels)), "labels unsorted or repeated")
         for row in rows:
             bM, bT, bW, status = row[1:]
