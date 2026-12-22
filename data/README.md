@@ -41,7 +41,9 @@ The three prp $b$ columns are `integer`, not `smallint`. prp $b$-constants of la
 `abstract/data.txt` has the prp columns only, for the abstract groups of the
 SmallGroups library: label `n.i` for `SmallGroup(n, i)`, as in GAP, Magma and
 the LMFDB. It covers every order up to 2000 except the orders above 500 that
-are divisible by 128. In the prp ordering the three b-constants depend only on
+are divisible by 128, and the groups of larger order in the LMFDB that have a
+small group label (added with `python3 scripts/add_lmfdb_abstract_rows.py`,
+which leaves out labels such as `2016.a`). In the prp ordering the three b-constants depend only on
 the abstract group, so the values come from two places:
 
 * `python3 scripts/fill_abstract_data.py` copies them from the transitive

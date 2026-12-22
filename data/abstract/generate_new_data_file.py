@@ -131,9 +131,10 @@ for n, count in enumerate(num_groups, start=1):
         label = f"{n}.{i}"
         rows.append(existing.pop(label, f"{label}|{null_row}"))
 
-if existing:
-    raise SystemExit(f"{data_file}: has rows for groups outside the range, "
-                     f"not overwriting: {', '.join(list(existing)[:5])}")
+# Rows for groups outside this range (such as those added from the LMFDB by
+# scripts/add_lmfdb_abstract_rows.py) are kept, in order of label
+rows += existing.values()
+rows.sort(key=lambda row: tuple(map(int, row.split("|")[0].split("."))))
 
 with open(data_file, "w", newline="\n") as f:
     f.write(header + "\n")

@@ -20,3 +20,9 @@ These are just some small Python utility files for working with the data in `../
   transitive group. It fills only unknown values, and reports any conflict. Run
   it again whenever the degree files have new prp values (`--dry-run` only
   reports, `--degrees` limits the degrees).
+
+* `add_lmfdb_abstract_rows.py` adds a blank row to `../data/abstract/data.txt`
+  for every abstract group of order above 2000 in the LMFDB with a small group
+  label `n.i` (not `2016.a`, say), using `from lmfdb import db` like
+  `generate_degree32_file.py`. It never changes existing rows (`--dry-run`
+  only reports, `--labels-file` reads labels from a file instead).
