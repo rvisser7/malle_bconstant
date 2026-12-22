@@ -56,6 +56,14 @@ filesystem with working flock. Use one writer where fcntl is unavailable.
 A changed block is checked against the original snapshot even with
 --force-overwrite. Re-run a conflicting group to use the current data.
 
+With --abstract it works on abstract groups instead, in the prp ordering
+only: the file is data/abstract/data.txt, --orders (or --degrees) are group
+orders, the groups are SmallGroup(n, i) with labels n.i, and the entry point
+is magma/compute_prp_abstract.m.  Everything else works as above, e.g.
+
+    python3 run_parallel.py --abstract --orders 1-100 --phase1-only
+    python3 run_parallel.py --abstract --retry-unresolved
+
 All of the mathematics lives in magma/ -- see magma/README.md. This script
 knows only two things about it: how to invoke an entry point, and how to turn
 (b_M, b_T, BW_lower, BW_upper) into four column values.
@@ -70,6 +78,7 @@ import datetime
 import subprocess
 import random
 import tempfile
+import time
 import contextlib
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
@@ -87,6 +96,9 @@ COLUMNS = [
     "malle_b", "malle_turkelli_b", "malle_wang_b", "malle_b_status",
     "malle_b_prp", "malle_turkelli_b_prp", "malle_wang_b_prp", "malle_b_status_prp",
 ]
+# data/abstract/data.txt (--abstract): prp columns only, labels n.i for
+# SmallGroup(n, i).  See magma/compute_prp_abstract.m.
+ABSTRACT_COLUMNS = ["label", *COLUMNS[5:]]
 NULL = r"\N"
 STATUS_WANG_UNKNOWN = "4"   # b_T known, b_W not (see b_values)
 
@@ -196,23 +208,26 @@ def b_values(b_M, b_T, bw_lower, bw_upper):
 # --------------------------------------------------------------------------
 #  Data-file I/O
 # --------------------------------------------------------------------------
-def read_data(path):
-    """Return (header, types, rows) where rows is a list of column-lists."""
+def read_data(path, columns=COLUMNS):
+    """Return (header, types, rows) where rows is a list of column-lists.
+
+    columns is COLUMNS for the degree files and ABSTRACT_COLUMNS for
+    data/abstract/data.txt."""
     with open(path, encoding="utf-8") as f:
         lines = f.read().replace("\r\n", "\n").split("\n")
     if len(lines) < 2:
         raise ValueError(f"{path}: too short to be a valid data file.")
     header, types = lines[0], lines[1]
-    if header.split("|") != COLUMNS:
+    if header.split("|") != columns:
         raise ValueError(f"{path}: unexpected column names or order")
     rows = []
     for ln in lines[2:]:
         if ln.strip() == "":
             continue
         cells = ln.split("|")
-        if len(cells) != len(COLUMNS):
+        if len(cells) != len(columns):
             raise ValueError(f"{path}: row has {len(cells)} cols, expected "
-                             f"{len(COLUMNS)}: {ln!r}")
+                             f"{len(columns)}: {ln!r}")
         rows.append(cells)
     return header, types, rows
 
@@ -254,7 +269,7 @@ def data_lock(path):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
-def merge_write(path, updates, offsets):
+def merge_write(path, updates, offsets, columns=COLUMNS):
     """Apply pending label -> (original, proposed) blocks under one lock.
 
     Accept identical concurrent writes. A concurrent change to another
@@ -267,7 +282,7 @@ def merge_write(path, updates, offsets):
     remaining = set(updates)
     changed = False
     with data_lock(path):
-        header, types, rows = read_data(path)
+        header, types, rows = read_data(path, columns)
         for row in rows:
             label = row[0]
             if label not in updates:
@@ -294,8 +309,8 @@ def merge_write(path, updates, offsets):
 
 
 def label_index(label):
-    """'12T7' -> 7."""
-    return int(label.split("T", 1)[1])
+    """'12T7' -> 7, and for an abstract group '96.3' -> 3."""
+    return int(re.split(r"[T.]", label, maxsplit=1)[1])
 
 
 def needs_compute(row, sentinel_off):
@@ -683,22 +698,33 @@ def run_chunk(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data-dir", default=os.path.join(REPO_ROOT, "data"),
-                    help="directory holding degree<n>.txt (default: <repo>/data)")
-    ap.add_argument("--name", default="degree{n}.txt",
-                    help="data filename pattern, must contain {n}")
-    ap.add_argument("--degrees", default="1-47",
+    ap.add_argument("--data-dir", default=None,
+                    help="directory holding degree<n>.txt (default: <repo>/data, "
+                         "or <repo>/data/abstract with --abstract)")
+    ap.add_argument("--name", default=None,
+                    help="data filename pattern, must contain {n} (default "
+                         "degree{n}.txt); with --abstract the one file's name "
+                         "(default data.txt)")
+    ap.add_argument("--degrees", "--orders", dest="degrees", default=None,
                     help="degrees to process, e.g. '1-47:32' = 1..47 except 32, "
-                         "or '12,16,18'")
+                         "or '12,16,18' (default 1-47).  With --abstract these "
+                         "are group orders (default: every order in the file)")
+    ap.add_argument("--abstract", action="store_true",
+                    help="abstract groups SmallGroup(n, i) in data/abstract/data.txt "
+                         "instead of transitive groups: prp ordering only, and "
+                         "--orders are group orders")
     ap.add_argument("--chunk-size", type=int, default=20,
                     help="group indices per Magma invocation (default 20)")
     ap.add_argument("--workers", type=int, default=30)
-    ap.add_argument("--flush-every", type=int, default=1,
-                    help="rewrite a degree's file after this many completed chunks")
-    ap.add_argument("--ordering", choices=sorted(ORDERINGS), default="disc",
+    ap.add_argument("--flush-every", type=int, default=None,
+                    help="rewrite a degree's file after this many completed chunks; "
+                         "with --abstract, rewrite data.txt at most once every "
+                         "this many seconds instead (default 30 there)")
+    ap.add_argument("--ordering", choices=sorted(ORDERINGS), default=None,
                     help="which block of four columns to fill: 'disc' "
                          "(discriminant ordering, first four columns) or 'prp' "
-                         "(product of ramified primes, last four). Default: disc")
+                         "(product of ramified primes, last four). Default: "
+                         "disc, or prp with --abstract")
     ap.add_argument("--magma", default="magma")
     ap.add_argument("--timeout", type=float, default=None, metavar="SEC",
                     help="kill a Magma chunk after this many seconds; the rows "
@@ -796,6 +822,27 @@ def main():
                           "are found (default: <repo>/bconstant_mismatches.log)")
     args = ap.parse_args()
 
+    if args.abstract:
+        if args.ordering == "disc":
+            ap.error("--abstract is for the prp ordering only: disc b-constants "
+                     "depend on the permutation action, not just the group")
+        args.ordering = "prp"
+        args.no_witnesses = True        # witness fields are keyed by nTt
+        args.data_dir = args.data_dir or os.path.join(REPO_ROOT, "data", "abstract")
+        args.name = args.name or "data.txt"
+        columns, sep, kind = ABSTRACT_COLUMNS, ".", "order"
+    else:
+        args.ordering = args.ordering or "disc"
+        args.degrees = args.degrees or "1-47"
+        args.data_dir = args.data_dir or os.path.join(REPO_ROOT, "data")
+        args.name = args.name or "degree{n}.txt"
+        columns, sep, kind = COLUMNS, "T", "degree"
+
+    def lab(n, i):
+        return f"{n}{sep}{i}"
+
+    if args.flush_every is None:
+        args.flush_every = 30 if args.abstract else 1
     if min(args.workers, args.chunk_size, args.flush_every) < 1:
         ap.error("--workers, --chunk-size and --flush-every must be positive")
     if args.verify_sample is not None and not args.verify:
@@ -810,24 +857,25 @@ def main():
         ap.error("--verify-trust-witnesses only makes sense with --verify")
 
     cfg = ORDERINGS[args.ordering]
-    target_offsets = [COLUMNS.index(c) for c in cfg["cols"]]
-    sentinel_off = COLUMNS.index(cfg["sentinel"])
-    wang_off = COLUMNS.index(cfg["cols"][2])
-    status_off = COLUMNS.index(cfg["cols"][3])
+    target_offsets = [columns.index(c) for c in cfg["cols"]]
+    sentinel_off = columns.index(cfg["sentinel"])
+    wang_off = columns.index(cfg["cols"][2])
+    status_off = columns.index(cfg["cols"][3])
     only_labels = None
     if args.labels_file is not None:
         with open(args.labels_file, encoding="utf-8") as fh:
             only_labels = {ln.split("#", 1)[0].strip() for ln in fh}
         only_labels.discard("")
         bad = sorted(x for x in only_labels
-                     if not re.fullmatch(r"[1-9][0-9]*T[1-9][0-9]*", x))
+                     if not re.fullmatch(rf"[1-9][0-9]*{re.escape(sep)}[1-9][0-9]*", x))
         if bad:
             ap.error(f"malformed group label(s): {bad[:5]}")
     only_status = None
     if args.only_status is not None:
         only_status = {NULL if c.strip().upper() == "N" else c.strip()
                        for c in args.only_status.split(",") if c.strip()}
-    entry = args.entry or cfg["entry"]
+    entry = args.entry or ("compute_prp_abstract.m" if args.abstract
+                           else cfg["entry"])
 
     entry_path = os.path.join(args.magma_dir, entry)
     if not args.dry_run and not os.path.exists(entry_path):
@@ -842,6 +890,21 @@ def main():
                   + (f"; {len(werrors)} label(s) with verification ERRORs, "
                      f"ignored" if werrors else ""))
 
+    # --abstract: all orders share one file, read here once and split by order
+    abstract_rows = {}
+    if args.abstract:
+        path = os.path.join(args.data_dir, args.name)
+        if not os.path.exists(path):
+            sys.exit(f"error: {path} not found")
+        header, types, rows = read_data(path, columns)
+        for r in rows:
+            n_str, _, i_str = r[0].partition(".")
+            if not (n_str.isdigit() and i_str.isdigit()):
+                raise ValueError(f"{path}: bad abstract group label {r[0]!r}")
+            abstract_rows.setdefault(int(n_str), []).append(r)
+        if args.degrees is None:
+            args.degrees = ",".join(map(str, sorted(abstract_rows)))
+
     degrees = parse_degrees(args.degrees)
 
     print(f"[cfg ] ordering={args.ordering}  columns={cfg['cols']}  "
@@ -849,23 +912,34 @@ def main():
 
     # --- Load every degree, build the task list -----------------------------
     state = {}      # n -> dict(path, header, types, rows, idx_to_row, updates)
+    shared_updates = {}
     tasks = []      # (n, chunk_indices)
     missing_files = []
     known_labels = set()
     for n in degrees:
-        path = os.path.join(args.data_dir, args.name.format(n=n))
-        if not os.path.exists(path):
-            print(f"[warn] degree {n}: {path} not found, skipping")
-            missing_files.append(path)
-            continue
-        header, types, rows = read_data(path)
+        if args.abstract:
+            if n not in abstract_rows:
+                print(f"[warn] order {n}: no groups in {path}, skipping")
+                missing_files.append(f"{path} (order {n})")
+                continue
+            rows = abstract_rows[n]
+        else:
+            path = os.path.join(args.data_dir, args.name.format(n=n))
+            if not os.path.exists(path):
+                print(f"[warn] {kind} {n}: {path} not found, skipping")
+                missing_files.append(path)
+                continue
+            header, types, rows = read_data(path)
         idx_to_row = {label_index(r[0]): r for r in rows}
         if len(idx_to_row) != len(rows) or any(
-                r[0] != f"{n}T{i}" for i, r in idx_to_row.items()):
+                r[0] != lab(n, i) for i, r in idx_to_row.items()):
             raise ValueError(f"{path}: duplicate or wrong degree label")
         known_labels.update(r[0] for r in rows)
+        # With --abstract every order is in the same file, so all orders share
+        # one dict of pending updates and each flush writes them all at once.
         state[n] = dict(path=path, header=header, types=types,
-                        rows=rows, idx_to_row=idx_to_row, updates={})
+                        rows=rows, idx_to_row=idx_to_row,
+                        updates=shared_updates if args.abstract else {})
 
         if args.verify:
             # Ignore the sentinel entirely: recompute as if nothing were filled
@@ -876,11 +950,11 @@ def main():
                 targets = sorted(random.Random(args.seed + n)
                                  .sample(targets, args.verify_sample))
                 if not args.quiet:
-                    print(f"[plan] degree {n}: verifying a sample of "
+                    print(f"[plan] {kind} {n}: verifying a sample of "
                           f"{len(targets)}/{len(rows)} groups")
             else:
                 if not args.quiet:
-                    print(f"[plan] degree {n}: verifying all {len(targets)} groups")
+                    print(f"[plan] {kind} {n}: verifying all {len(targets)} groups")
         else:
             fresh = [label_index(r[0]) for r in rows
                      if needs_compute(r, sentinel_off)]
@@ -892,15 +966,15 @@ def main():
             targets = sorted(set(fresh) | set(retry))
             if not targets:
                 if not args.quiet:
-                    print(f"[skip] degree {n}: complete ({len(rows)} groups)")
+                    print(f"[skip] {kind} {n}: complete ({len(rows)} groups)")
                 continue
             if not args.quiet:
                 extra = f" ({len(retry)} of them unresolved b_W)" if retry else ""
-                print(f"[plan] degree {n}: {len(targets)}/{len(rows)} groups "
+                print(f"[plan] {kind} {n}: {len(targets)}/{len(rows)} groups "
                       f"to compute{extra}")
 
         if only_labels is not None:
-            targets = [i for i in targets if f"{n}T{i}" in only_labels]
+            targets = [i for i in targets if lab(n, i) in only_labels]
             if not targets:
                 continue
 
@@ -908,7 +982,7 @@ def main():
             targets = [i for i in targets
                        if idx_to_row[i][status_off] in only_status]
             if not args.quiet:
-                print(f"[plan] degree {n}: {len(targets)} groups with stored "
+                print(f"[plan] {kind} {n}: {len(targets)} groups with stored "
                       f"status in {sorted(only_status)}")
             if not targets:
                 continue
@@ -918,12 +992,12 @@ def main():
 
     unknown_labels = []
     if only_labels is not None:
-        wanted = {lab for lab in only_labels
-                  if lab.split("T", 1)[0].isdigit()
-                  and int(lab.split("T", 1)[0]) in degrees}
+        wanted = {x for x in only_labels
+                  if x.split(sep, 1)[0].isdigit()
+                  and int(x.split(sep, 1)[0]) in degrees}
         unknown_labels = sorted(wanted - known_labels)
-        for lab in unknown_labels:
-            print(f"[warn] {lab} (from {args.labels_file}) is not in any "
+        for x in unknown_labels:
+            print(f"[warn] {x} (from {args.labels_file}) is not in any "
                   f"selected data file")
 
     if args.dry_run:
@@ -965,7 +1039,7 @@ def main():
         if not feed_witnesses:
             return rows
         for i in chunk:
-            w = witnesses.get(f"{n}T{i}")
+            w = witnesses.get(lab(n, i))
             if w is None:
                 continue
             bw, wbM, wbT, _, _ = w
@@ -1004,9 +1078,11 @@ def main():
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
 
+    last_flush = [time.monotonic()]
+
     def flush(st):
         pending = st["updates"]
-        conflicts = merge_write(st["path"], pending, target_offsets)
+        conflicts = merge_write(st["path"], pending, target_offsets, columns)
         if args.retry_unresolved:
             # Count successful fills only after the commit decision.
             tally["filled"] += sum(
@@ -1035,12 +1111,12 @@ def main():
                         n_failed[0] += 1
                         if n_failed[0] == 1:
                             print("\n" + "!" * 60)
-                            print(f"FIRST FAILURE -- degree {n} chunk "
+                            print(f"FIRST FAILURE -- {kind} {n} chunk "
                                   f"{chunk[0]}..{chunk[-1]}:\n{e}")
                             print("!" * 60 + "\n", flush=True)
                         else:
                             first = str(e).splitlines()[0] if str(e) else ""
-                            print(f"[ERR ] degree {n} chunk {chunk[0]}..{chunk[-1]}: "
+                            print(f"[ERR ] {kind} {n} chunk {chunk[0]}..{chunk[-1]}: "
                                   f"{type(e).__name__}: {first} (left as \\N, will retry)",
                                   flush=True)
                         # Every failed chunk goes to the error log, not just
@@ -1048,7 +1124,7 @@ def main():
                         first = str(e).splitlines()[0] if str(e) else type(e).__name__
                         for i in chunk:
                             log_line(args.error_log,
-                                     f"{n}T{i}\t{args.ordering}\tPROCESS\t{first}")
+                                     f"{lab(n, i)}\t{args.ordering}\tPROCESS\t{first}")
                         done_chunks[n] += 1
                         continue
 
@@ -1061,7 +1137,7 @@ def main():
                                  p[8], p[9])
                             futs[ex.submit(run_chunk, q)] = q
                         expected[n] += len(unfinished)
-                        print(f"[requ] degree {n}: {len(unfinished)} unfinished "
+                        print(f"[requ] {kind} {n}: {len(unfinished)} unfinished "
                               f"group(s) of chunk {chunk[0]}..{chunk[-1]} re-queued "
                               f"individually", flush=True)
                     elif unfinished:
@@ -1069,13 +1145,13 @@ def main():
                         n_failed[0] += 1      # never checked: --verify must not pass
                         for i in unfinished:
                             if i in provisional and not args.verify:
-                                print(f"[TIME] {n}T{i}: {why} in Phase 2 (b_M, b_T "
+                                print(f"[TIME] {lab(n, i)}: {why} in Phase 2 (b_M, b_T "
                                       f"written, b_W left as \\N)", flush=True)
                                 log_line(args.error_log,
-                                         f"{n}T{i}\t{args.ordering}\t{why} in Phase 2")
+                                         f"{lab(n, i)}\t{args.ordering}\t{why} in Phase 2")
                             else:
-                                print(f"[TIME] {n}T{i}: {why} (left as \\N)", flush=True)
-                                log_line(args.error_log, f"{n}T{i}\t{args.ordering}\t{why}")
+                                print(f"[TIME] {lab(n, i)}: {why} (left as \\N)", flush=True)
+                                log_line(args.error_log, f"{lab(n, i)}\t{args.ordering}\t{why}")
 
                     # A Phase-1-only result says nothing new about b_W, so a
                     # --verify pass must not compare it against the data.
@@ -1085,12 +1161,12 @@ def main():
 
                     for i, msg in errors.items():
                         n_errors[0] += 1
-                        print(f"[MERR] {n}T{i}: {msg}", flush=True)
-                        log_line(args.error_log, f"{n}T{i}\t{args.ordering}\tERROR\t{msg}")
+                        print(f"[MERR] {lab(n, i)}: {msg}", flush=True)
+                        log_line(args.error_log, f"{lab(n, i)}\t{args.ordering}\tERROR\t{msg}")
 
                     if args.timing_log:
                         for i, secs in seconds.items():
-                            log_line(args.timing_log, f"{n}T{i}\t{args.ordering}\t{secs:g}")
+                            log_line(args.timing_log, f"{lab(n, i)}\t{args.ordering}\t{secs:g}")
 
                     st = state[n]
                     for i, (bM, bT, lo, up) in results.items():
@@ -1101,7 +1177,7 @@ def main():
                         if ((args.phase1_only or i in provisional)
                                 and row[target_offsets[1]] != NULL):
                             continue
-                        lo, wconflict = apply_witness(f"{n}T{i}", bM, bT, lo, up,
+                        lo, wconflict = apply_witness(f"{lab(n, i)}", bM, bT, lo, up,
                                                       witnesses)
                         if wconflict is not None:
                             # A verified field contradicts this computation.
@@ -1161,7 +1237,13 @@ def main():
                     done_chunks[n] += 1
                     n_done[0] += 1
                     if not args.verify and results:
-                        if (done_chunks[n] % args.flush_every == 0
+                        if args.abstract:
+                            # One 5 MB file for every order: rewrite it on a
+                            # timer, not after every chunk.
+                            if time.monotonic() - last_flush[0] >= args.flush_every:
+                                flush(st)
+                                last_flush[0] = time.monotonic()
+                        elif (done_chunks[n] % args.flush_every == 0
                                 or done_chunks[n] == expected[n]):
                             flush(st)
 
@@ -1173,7 +1255,7 @@ def main():
                             print(f"[....] {n_done[0]} chunks done, "
                                   f"{len(futs)} pending{note}", flush=True)
                     else:
-                        print(f"[ok  ] degree {n}: chunk {chunk[0]}..{chunk[-1]} "
+                        print(f"[ok  ] {kind} {n}: chunk {chunk[0]}..{chunk[-1]} "
                               f"({done_chunks[n]}/{expected[n]} chunks)")
         if not args.verify:
             for st in state.values():

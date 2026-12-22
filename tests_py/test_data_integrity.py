@@ -82,6 +82,27 @@ class RepositoryDataIntegrityTests(unittest.TestCase):
                     self.assertTrue(0 <= v <= limits[typ],
                                     (os.path.basename(path), row[0], col, v, typ))
 
+    def test_abstract_data_file(self):
+        path = os.path.join(rp.REPO_ROOT, "data", "abstract", "data.txt")
+        header, types, rows = rp.read_data(path, rp.ABSTRACT_COLUMNS)
+        self.assertEqual(types, "text|integer|integer|integer|smallint")
+        labels = [tuple(map(int, row[0].split("."))) for row in rows]
+        self.assertEqual(labels, sorted(set(labels)), "labels unsorted or repeated")
+        for row in rows:
+            bM, bT, bW, status = row[1:]
+            if bM == rp.NULL:
+                self.assertEqual([bT, bW, status], [rp.NULL] * 3, row[0])
+                continue
+            bM, bT = int(bM), int(bT)
+            self.assertLessEqual(bM, bT, row[0])
+            self.assertIn(status, {"0", "1", "2", "3", "4"}, row[0])
+            if bW == rp.NULL:
+                self.assertIn(status, {"3", "4"}, row[0])
+                self.assertLess(bM, bT, row[0])
+            else:
+                want = rp.b_values(bM, bT, int(bW), int(bW))
+                self.assertEqual([bW, status], want[2:], row[0])
+
 
 if __name__ == "__main__":
     unittest.main()

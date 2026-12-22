@@ -6,6 +6,7 @@ This folder holds all the mathematics.
 magma/
 ├── compute_disc.m           entry point, discriminant ordering
 ├── compute_prp.m            entry point, product-of-ramified-primes ordering
+├── compute_prp_abstract.m   entry point, prp ordering for SmallGroup(n, i)
 ├── bench_disc.m             Phase 1 / Phase 2 timing, disc ordering
 ├── bench_prp.m              Phase 1 / Phase 2 timing, prp ordering
 ├── diagnose_disc.m          policy diagnostic, disc ordering
@@ -40,7 +41,7 @@ magma/
     ├── prp/
     │   ├── orbits.m             keep every non-identity class
     │   └── fullcheck.m          FullCheck Phase 1 for prp
-    ├── driver.m                 machine-readable CLI driver
+    ├── driver.m                 machine-readable CLI driver (transitive or small groups)
     └── witness_body.m           witness fields: K~ cap Q(mu_d), the pair, b
 ```
 

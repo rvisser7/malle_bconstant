@@ -15,6 +15,7 @@ Run from `magma/`, not from here:
     magma -b tests/test_wang_pair_values.m
     magma -b tests/test_small_groups_disc.m
     magma -b tests/test_small_groups_prp.m
+    magma -b tests/test_abstract_prp.m
     magma -b tests/test_phase2_properties.m
     magma -b tests/test_gar.m
     magma -b tests/test_witness.m
@@ -79,3 +80,9 @@ repository root run
 
 It includes a whole-data integrity scan, so it checks every committed degree
 row as well as the status/witness parsers.
+
+`test_abstract_prp.m` checks `compute_prp_abstract.m` (abstract groups
+`SmallGroup(n, i)`, through their regular permutation representation) against
+`compute_prp.m`: every transitive group of degree at most 8 (10 with
+`slow:=1`) and order at most 2000 must get the same prp `b_M` and `b_T` as
+its small group, and overlapping `b_W` brackets.

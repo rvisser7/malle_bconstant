@@ -35,3 +35,18 @@ For a fixed ordering write $b_M$, $b_W$, $b_T$ for Malle's, Wang's, and Türkell
 Status `3` can appear with `malle_wang_b` (or `malle_wang_b_prp`) equal to `\N`: the computed bracket for $b_W$ can prove $b_M < b_W < b_T$ without pinning $b_W$ down.
 
 The three prp $b$ columns are `integer`, not `smallint`. prp $b$-constants of large groups exceed the `smallint` maximum of 32,767: for example $b_M(S_{43}) = p(43) - 1 = 63{,}260$ (43T10) and 44T564 has $b = 95{,}326$. A database created with `smallint` prp columns needs `ALTER TABLE ... ALTER COLUMN ... TYPE integer` for these three columns before the data is loaded. The discriminant columns stay `smallint` (the largest value is 31).
+
+## Abstract groups
+
+`abstract/data.txt` has the prp columns only, for the abstract groups of the
+SmallGroups library: label `n.i` for `SmallGroup(n, i)`, as in GAP, Magma and
+the LMFDB. It covers every order up to 2000 except the orders above 500 that
+are divisible by 128. In the prp ordering the three b-constants depend only on
+the abstract group, so the values come from two places:
+
+* `python3 scripts/fill_abstract_data.py` copies them from the transitive
+  groups in the degree files;
+* `python3 run_parallel.py --abstract` computes the rows that are still `\N`
+  in Magma (`magma/compute_prp_abstract.m`), with the same options as for the
+  degree files, e.g. `--orders 1-200`, `--phase1-only` or
+  `--retry-unresolved`.

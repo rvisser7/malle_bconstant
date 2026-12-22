@@ -2,8 +2,8 @@
 // Machine-readable driver
 // =====================================================================
 //
-// Shared by compute_disc.m and compute_prp.m. Reads a list of transitive
-// group indices and writes one pipe-delimited line per group, which
+// Shared by compute_disc.m, compute_prp.m and compute_prp_abstract.m. Reads
+// a list of transitive group indices (or SmallGroup ids) and writes one pipe-delimited line per group, which
 // run_parallel.py parses.
 //
 // This is the committed replacement for the driver that run_prp.py used to
@@ -84,8 +84,28 @@ KnownLowerForIndex := function(rows, i)
     return false, 0, -1, -1;
 end function;
 
+// Abstract groups, for the prp ordering only. There every non-identity
+// element has index 1, and the pairs, the twisted action and liftability
+// never use a permutation action, so the b-constants depend only on the
+// abstract group. SmallGroup(n, i) comes back as a pc-group when it is
+// soluble; it is replaced by its regular permutation representation
+// (transitive, of degree n <= 2000), so the rest of the library gets the kind
+// of group it was written for. A permutation group that is already
+// transitive is kept as it is.
+SmallGroupForPrp := function(n, i)
+    G := SmallGroup(n, i);
+    if Type(G) eq GrpPerm and IsTransitive(G) then return G; end if;
+    P := CosetImage(G, sub< G | >);
+    assert #P eq n and IsTransitive(P);
+    return P;
+end function;
+
+// SmallGroups := true reads n as a group ORDER and each index as a
+// SmallGroup id, so the group is SmallGroup(n, i) and its label is n.i.
+// Only for the prp ordering (compute_prp_abstract.m).
 ComputeIndices := procedure(n, indices, outfile : KnownLowers := false,
-                             Phase1Only := false)
+                             Phase1Only := false, SmallGroups := false)
+    sep := SmallGroups select "." else "T";
     Write(outfile, "index|b_M|b_T|BW_lower_split|BW_upper_local|seconds" : Overwrite := true);
     for i in indices do
         t0 := Cputime();
@@ -93,12 +113,13 @@ ComputeIndices := procedure(n, indices, outfile : KnownLowers := false,
         finished := false;
         msg := "";
         try
-            G := TransitiveGroup(n, i);
+            G := SmallGroups select SmallGroupForPrp(n, i)
+                             else TransitiveGroup(n, i);
             d, a, nSmin, nPairs, bM, bT, evaluated_pairs := EvaluatePairs(G);
             Write(outfile, Sprintf("%o|%o|%o|%o|%o|%o|phase1", i, bM, bT, bM, bT,
                                    Round(Cputime(t0))));
-            printf "  %oT%o: b_M=%o b_T=%o (Phase 1, %os)\n",
-                   n, i, bM, bT, Round(Cputime(t0));
+            printf "  %o%o%o: b_M=%o b_T=%o (Phase 1, %os)\n",
+                   n, sep, i, bM, bT, Round(Cputime(t0));
             if not Phase1Only then
                 P1 := < d, a, nSmin, nPairs, bM, bT, evaluated_pairs >;
                 hasKnown, knownLower, knownBM, knownBT := KnownLowerForIndex(KnownLowers, i);
@@ -117,7 +138,7 @@ ComputeIndices := procedure(n, indices, outfile : KnownLowers := false,
 
         if failed then
             Write(outfile, Sprintf("%o|ERROR|%o", i, msg));
-            printf "  %oT%o: ERROR %o\n", n, i, msg;
+            printf "  %o%o%o: ERROR %o\n", n, sep, i, msg;
             continue;
         end if;
         if not finished then continue; end if;
@@ -125,7 +146,7 @@ ComputeIndices := procedure(n, indices, outfile : KnownLowers := false,
         secs := Round(Cputime(t0));
         Write(outfile, Sprintf("%o|%o|%o|%o|%o|%o", i, R`b_M, R`b_T,
                                R`BW_lower_split, R`BW_upper_local, secs));
-        printf "  %oT%o: b_M=%o b_T=%o BW=[%o,%o] (%os)\n",
-               n, i, R`b_M, R`b_T, R`BW_lower_split, R`BW_upper_local, secs;
+        printf "  %o%o%o: b_M=%o b_T=%o BW=[%o,%o] (%os)\n",
+               n, sep, i, R`b_M, R`b_T, R`BW_lower_split, R`BW_upper_local, secs;
     end for;
 end procedure;
