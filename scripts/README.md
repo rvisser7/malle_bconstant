@@ -16,10 +16,12 @@ These are just some small Python utility files for working with the data in `../
 
 * `fill_abstract_data.py` fills `../data/abstract/data.txt` with the prp
   b-constants already computed for transitive groups in `../data/degree<n>.txt`.
-  It needs Magma, whose `IdentifyGroup` gives the small group label of each
-  transitive group. It fills only unknown values, and reports any conflict. Run
-  it again whenever the degree files have new prp values (`--dry-run` only
-  reports, `--degrees` limits the degrees).
+  The abstract group of each transitive group comes from the LMFDB
+  (`gps_transitive.abstract_label`, which also covers groups such as
+  `177843714048000.a`), or from Magma's `IdentifyGroup` with `--labels magma`,
+  or from both with `--labels both`. It fills only unknown values, and reports
+  any conflict. Run it again whenever the degree files have new prp values
+  (`--dry-run` only reports, `--degrees` limits the degrees).
 
 * `add_lmfdb_abstract_rows.py` adds a blank row to `../data/abstract/data.txt`
   for every abstract group in the LMFDB that is not in it yet, including

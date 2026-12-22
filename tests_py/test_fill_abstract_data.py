@@ -14,8 +14,17 @@ N = rp.NULL
 SMALL_GROUPS = {(3, 2): "6.1", (4, 1): "4.1", (6, 2): "6.1"}
 
 
+# What the LMFDB's gps_transitive.abstract_label gives: also for 9T1, whose
+# abstract group is in no row of data.txt, and with a different label for 6T2
+LMFDB = {(3, 2): "6.1", (4, 1): "4.1", (6, 2): "6.2", (9, 1): "9.1"}
+
+
 def fake_identify_groups(n, indices, magma):
-    return {i: SMALL_GROUPS[n, i] for i in indices}
+    return {i: SMALL_GROUPS[n, i] for i in indices if (n, i) in SMALL_GROUPS}
+
+
+def fake_lmfdb(n):
+    return {i: label for (m, i), label in LMFDB.items() if m == n}
 
 
 class CombineTests(unittest.TestCase):
@@ -52,6 +61,8 @@ class FillTests(unittest.TestCase):
                    "4T1|1|1|1|0|2|3|3|1")
         self.write("degree6.txt", "|".join(rp.COLUMNS), "types",
                    "6T2|1|1|1|0|2|2|2|0")
+        self.write("degree9.txt", "|".join(rp.COLUMNS), "types",
+                   "9T1|1|1|1|0|2|2|2|0")
 
     def write(self, name, header, types, *rows):
         with open(os.path.join(self.dir, name), "w") as f:
@@ -61,22 +72,42 @@ class FillTests(unittest.TestCase):
         """Run the script on these data.txt rows; return (exit code, new rows)."""
         self.write("abstract/data.txt", "|".join(fad.ABSTRACT_COLUMNS), "types", *rows)
         with mock.patch("sys.argv", ["fill", "--data-dir", self.dir,
-                                     "--degrees", "3,4,6", *args]), \
+                                     "--degrees", "3,4,6,9", *args]), \
                 mock.patch.object(fad, "identify_groups", fake_identify_groups), \
-                contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(fad, "lmfdb_abstract_labels", fake_lmfdb), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
             code = fad.main()
+        self.output = out.getvalue()
         with open(os.path.join(self.dir, "abstract", "data.txt")) as f:
             return code, f.read().splitlines()[3:]
 
-    def test_fill(self):
-        blank = [f"4.1|{N}|{N}|{N}|{N}", f"4.2|{N}|{N}|{N}|{N}", f"6.1|{N}|{N}|{N}|{N}"]
-        self.assertEqual(self.fill(*blank, args=["--dry-run"]), (0, blank))
-        filled = ["4.1|2|3|3|1", blank[1], "6.1|2|2|2|0"]
+    blank = [f"4.1|{N}|{N}|{N}|{N}", f"4.2|{N}|{N}|{N}|{N}",
+             f"6.1|{N}|{N}|{N}|{N}", f"6.2|{N}|{N}|{N}|{N}"]
+
+    def test_fill_with_magma(self):
+        blank = self.blank
+        self.assertEqual(self.fill(*blank, args=["--labels", "magma", "--dry-run"]),
+                         (0, blank))
+        filled = ["4.1|2|3|3|1", blank[1], "6.1|2|2|2|0", blank[3]]
+        self.assertEqual(self.fill(*blank, args=["--labels", "magma"]), (0, filled))
+        self.assertEqual(self.fill(*filled, args=["--labels", "magma"]), (0, filled))
+
+    def test_fill_with_lmfdb(self):
+        blank = self.blank
+        filled = ["4.1|2|3|3|1", blank[1], blank[2], "6.2|2|2|2|0"]
         self.assertEqual(self.fill(*blank), (0, filled))
-        self.assertEqual(self.fill(*filled), (0, filled))
+        self.assertIn("1 abstract groups have no row", self.output)
+        self.assertIn("9.1", self.output)
+
+    def test_both_reports_label_conflicts(self):
+        blank = self.blank
+        filled = ["4.1|2|3|3|1", blank[1], blank[2], blank[3]]
+        self.assertEqual(self.fill(*blank, args=["--labels", "both"]), (1, filled))
+        self.assertIn("[LABEL CONFLICT] 6T2: LMFDB says 6.2, Magma says 6.1", self.output)
 
     def test_conflicting_row_is_left_alone(self):
-        self.assertEqual(self.fill("4.1|2|4|4|1", f"6.1|{N}|{N}|{N}|{N}"),
+        self.assertEqual(self.fill("4.1|2|4|4|1", f"6.1|{N}|{N}|{N}|{N}",
+                                   args=["--labels", "magma"]),
                          (1, ["4.1|2|4|4|1", "6.1|2|2|2|0"]))
 
 

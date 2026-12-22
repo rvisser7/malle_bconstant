@@ -3,9 +3,17 @@
 transitive groups in data/degree<n>.txt.
 
 In the prp ordering b_M, b_T and b_W depend only on the abstract group, so all
-transitive groups nTt with the same abstract group N.i have the same values.
-The label N.i of each nTt comes from Magma's IdentifyGroup
-(magma/identify_groups.m), so this script needs Magma.
+transitive groups nTt with the same abstract group have the same values.  The
+abstract group of each nTt comes from one of two places (--labels):
+
+  lmfdb  (default) the column abstract_label of the LMFDB table gps_transitive,
+         read with lmfdb-lite (from lmf import db) or the lmfdb package.  It
+         includes groups that are not in the small groups database, with
+         labels such as 177843714048000.a (17T9).
+  magma  Magma's IdentifyGroup (magma/identify_groups.m), for the groups of
+         order at most 2000 in data.txt only.
+  both   both of them; a transitive group whose two labels disagree is
+         reported and not used.
 
 For each abstract group the known values of all its transitive groups are
 combined, together with what data.txt already has.  Only unknown cells are
@@ -17,6 +25,10 @@ Run it again whenever the degree files have new values:
 
     python3 scripts/fill_abstract_data.py --dry-run     # only report
     python3 scripts/fill_abstract_data.py
+    python3 scripts/fill_abstract_data.py --labels both
+
+Abstract groups that have no row in data.txt are reported and left out:
+scripts/add_lmfdb_abstract_rows.py adds the rows of all LMFDB groups.
 """
 
 import argparse
@@ -91,12 +103,25 @@ def identify_groups(n, indices, magma="magma"):
     return {int(m[1]): m[2] for m in found if m}
 
 
+def lmfdb_abstract_labels(n):
+    """Return {i: abstract label} for the transitive groups nTi in the LMFDB."""
+    try:
+        from lmf import db                     # lmfdb-lite
+    except ImportError:
+        from lmfdb import db                   # the full lmfdb
+    rows = db.gps_transitive.search({"n": n}, projection=["label", "abstract_label"])
+    return {rp.label_index(r["label"]): r["abstract_label"]
+            for r in rows if r.get("abstract_label")}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default=DATA_DIR,
                     help="folder with the degree files and abstract/ (default: data)")
     ap.add_argument("--degrees", default="1-47", help="e.g. 12, 1-10 or 8,24 (default: 1-47)")
+    ap.add_argument("--labels", choices=["lmfdb", "magma", "both"], default="lmfdb",
+                    help="where the abstract group of each nTt comes from (default: lmfdb)")
     ap.add_argument("--magma", default="magma", help="Magma executable")
     ap.add_argument("--dry-run", action="store_true",
                     help="report what would change, without writing data.txt")
@@ -106,6 +131,7 @@ def main():
 
     # abstract label -> [(transitive label, prp cells)], computed rows only
     sources = defaultdict(list)
+    label_conflicts = 0
     offsets = [rp.COLUMNS.index(c) for c in PRP_COLS]
     for n in rp.parse_degrees(args.degrees):
         _, _, rows = rp.read_data(os.path.join(args.data_dir, f"degree{n}.txt"))
@@ -113,16 +139,32 @@ def main():
                     for row in rows if row[offsets[0]] != rp.NULL}
         if not computed:
             continue
-        labels = identify_groups(n, computed, args.magma)
-        print(f"degree {n}: identified {len(labels)} groups", flush=True)
-        for i, label in labels.items():
+        from_lmfdb = lmfdb_abstract_labels(n) if args.labels != "magma" else {}
+        from_magma = (identify_groups(n, computed, args.magma)
+                      if args.labels != "lmfdb" else {})
+        n_found = 0
+        for i in computed:
+            label = from_lmfdb.get(i, from_magma.get(i))
+            if label is None:
+                continue
+            if i in from_magma and from_magma[i] != label:
+                label_conflicts += 1
+                print(f"[LABEL CONFLICT] {n}T{i}: LMFDB says {label}, "
+                      f"Magma says {from_magma[i]}; not used")
+                continue
             sources[label].append((f"{n}T{i}", computed[i]))
+            n_found += 1
+        print(f"degree {n}: abstract group known for {n_found} of the "
+              f"{len(computed)} computed groups", flush=True)
 
     with rp.data_lock(abstract_file):
         header, types, rows = read_table(abstract_file, ABSTRACT_COLUMNS)
-        missing = set(sources) - {row[0] for row in rows}
+        missing = sorted(set(sources) - {row[0] for row in rows},
+                         key=rp.abstract_label_key)
         if missing:
-            raise SystemExit(f"{abstract_file}: no row for {', '.join(sorted(missing)[:5])}")
+            print(f"[warn] {len(missing)} abstract groups have no row in "
+                  f"{abstract_file} and are left out, e.g. {', '.join(missing[:5])}; "
+                  f"scripts/add_lmfdb_abstract_rows.py adds them")
 
         changed = conflicts = 0
         for row in rows:
@@ -143,10 +185,11 @@ def main():
     computed = [row for row in rows if row[1] != rp.NULL]
     unresolved = sum(row[3] == rp.NULL for row in computed)
     print(f"{changed} rows {'would be ' if args.dry_run else ''}filled or updated, "
-          f"{conflicts} conflicts")
+          f"{conflicts} conflicts" +
+          (f", {label_conflicts} label conflicts" if args.labels == "both" else ""))
     print(f"{len(computed)} of {len(rows)} abstract groups have b_M and b_T; "
           f"b_W is unknown for {unresolved} of these")
-    return 1 if conflicts else 0
+    return 1 if conflicts or label_conflicts else 0
 
 
 if __name__ == "__main__":

@@ -49,7 +49,8 @@ ordering the three b-constants depend only on the abstract group, so the
 values come from two places:
 
 * `python3 scripts/fill_abstract_data.py` copies them from the transitive
-  groups in the degree files;
+  groups in the degree files, using the abstract group that the LMFDB gives
+  for each transitive group;
 * `python3 run_parallel.py --abstract` computes the rows that are still `\N`
   in Magma (`magma/compute_prp_abstract.m`), with the same options as for the
   degree files, e.g. `--orders 1-200`, `--phase1-only` or
