@@ -13,3 +13,10 @@ These are just some small Python utility files for working with the data in `../
   whose b_W is still `\N`, per ordering (`--ordering disc|prp|both`), with
   `--summary` for counts per degree and `--labels-only` for a file that
   `run_parallel.py --labels-file` accepts.
+
+* `fill_abstract_data.py` fills `../data/abstract/data.txt` with the prp
+  b-constants already computed for transitive groups in `../data/degree<n>.txt`.
+  It needs Magma, whose `IdentifyGroup` gives the small group label of each
+  transitive group. It fills only unknown values, and reports any conflict. Run
+  it again whenever the degree files have new prp values (`--dry-run` only
+  reports, `--degrees` limits the degrees).

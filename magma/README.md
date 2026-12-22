@@ -12,6 +12,7 @@ magma/
 ├── diagnose_prp.m           policy diagnostic, prp ordering
 ├── verdicts_disc.m          per-pair verdict report, disc ordering
 ├── verdicts_prp.m           per-pair verdict report, prp ordering
+├── identify_groups.m        small group labels, for scripts/fill_abstract_data.py
 ├── inspect_stalled.m        diagnostic: why did a b_W bracket not collapse?
 ├── why_no_candidates.m      diagnostic: dump the tower's candidate table
 ├── verify_witnesses_disc.m  verify data/witnesses/witnesses.txt, disc ordering

@@ -1,3 +1,4 @@
 /*.patch
 /*.diff
 data/.*.lock
+data/abstract/.*.lock
