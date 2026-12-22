@@ -1,0 +1,9 @@
+label|malle_b_prp|malle_turkelli_b_prp|malle_wang_b_prp|malle_b_status_prp
+text|integer|integer|integer|smallint
+
+1.1|\N|\N|\N|\N
+2.1|\N|\N|\N|\N
+3.1|\N|\N|\N|\N
+4.1|\N|\N|\N|\N
+4.2|\N|\N|\N|\N
+5.1|\N|\N|\N|\N
