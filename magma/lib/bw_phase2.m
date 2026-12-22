@@ -12,14 +12,16 @@
 // prevent.
 //
 // THE TWO BOUNDS.
-//   BWlowerSplit  = max b(pi,phi) over pairs PROVEN properly solvable.
-//                   Starts at b_M: see the assumption note below.
-//   BWupperLocal  = max b(pi,phi) over pairs not PROVEN locally obstructed.
+//   BWlowerSplit  = max of the standing b_M floor, any verified KnownLower,
+//                   and b(pi,phi) over pairs PROVEN properly solvable.
+//   BWupperLocal  = max b(pi,phi) over pairs not PROVEN locally obstructed,
+//                   with the same verified KnownLower as a fallback floor.
 // Wang's b_W lies in [BWlowerSplit, BWupperLocal], and is known exactly when
 // they meet.
 //
-// STANDING ASSUMPTION, b_W >= b_M.  Both bounds start at b_M rather than at
-// the certified value for the trivial pair, and the threshold tests below
+// STANDING ASSUMPTION, b_W >= b_M.  In the absence of a verified field
+// witness both bounds start at b_M rather than at the certified value for the
+// trivial pair, and the threshold tests below
 // mean the trivial pair is never sent to CertifyAdmissible.  For the trivial
 // pair (B = 1) proper solvability is literally the inverse Galois problem
 // for G over Q, which we do not attempt.  So every number here is
@@ -46,6 +48,14 @@
 // quotients, diagnostics).  It is now built once per pi.  In Gpiphi's output
 // distinct pi have distinct kernels, so the kernel is the cache key.
 //
+// SupplementDepth is passed through to CertifyAdmissible (see certify.m);
+// 0, the default, reproduces the published behaviour exactly.
+// MaxQuotients is passed to the quotient-obstruction search; 0 means
+// exhaustive, while 60 is the production default.
+// KnownLower is an externally VERIFIED witness lower bound.  Supplying it
+// moves both the initial lower floor and the fallback upper floor, so Phase 2
+// never spends time on b-strata that cannot change the answer.
+//
 // DIAGNOSTIC FIELDS.  undetermined_local is now 0 or 1: whether the pair
 // that fixed BWupperLocal was admitted on an UNDETERMINED verdict (if 0, the
 // sound/legacy policy difference cannot have moved the upper bound).
@@ -53,20 +63,42 @@
 // bound whose residual is central and which did not certify.  Both used to
 // depend on Gpiphi's enumeration order; now they do not.
 
-BWBoundsFromPairs := function(d, evaluated_pairs, bM, bT, policy)
-    BWlowerSplit := bM;
-    BWupperLocal := bM;
+BWBoundsFromPairs := function(
+    d, evaluated_pairs, bM, bT, policy : SupplementDepth := 0, MaxQuotients := 60,
+                                             KnownLower := 0
+)
+    if KnownLower lt 0 or KnownLower gt bT then
+        error Sprintf("KnownLower = %o is outside [0,b_T=%o]", KnownLower, bT);
+    end if;
+
+    // A verified field witness is a genuine lower bound, not merely a
+    // post-processing hint.  Feeding it in here lets the descending-b search
+    // skip every pair at or below that value and makes b_witness = b_T an
+    // immediate exact answer.  The upper bound starts at the same floor:
+    // after every larger b-stratum has been proved obstructed, the witness
+    // itself shows that the remaining maximum is at least KnownLower.
+    lowerFloor := Max(bM, KnownLower);
+    BWlowerSplit := lowerFloor;
+    BWupperLocal := lowerFloor;
     splitCandidates := [];
     localCandidates := [];
     undetermined := 0;
     centralStalled := 0;
 
-    if bM ge bT then
-        return bM, bM, splitCandidates, localCandidates, undetermined, centralStalled;
+    if lowerFloor ge bT then
+        return bT, bT, splitCandidates, localCandidates, undetermined, centralStalled;
     end if;
 
     sound := policy`name eq "sound";
-    pairs := Sort(evaluated_pairs, func< x, y | y[3] - x[3] >);
+
+    // evaluated_pairs may be a Magma List (its entries contain records), and
+    // Sort with a comparison function only accepts sequences.  Sort a sequence
+    // of integer indices instead, then rebuild the list in decreasing b-value.
+    // This also leaves the caller's evaluated_pairs unchanged.
+    pairOrder := [1..#evaluated_pairs];
+    Sort(~pairOrder, func< i, j | evaluated_pairs[j][3] - evaluated_pairs[i][3] >);
+    pairs := [* evaluated_pairs[i] : i in pairOrder *];
+
     upperDone := false;
     towerCache := [* *];   // entries < Kernel(pi), SplitTowerRaw >
 
@@ -94,7 +126,9 @@ BWBoundsFromPairs := function(d, evaluated_pairs, bM, bT, policy)
         // is skipped and the pair goes straight to the certificates.  That
         // keeps the local work no larger than in the old greedy loop.
         if not upperDone then
-            allow, v := LocalTestsAllowPair(ebp, policy : Raw := raw);
+            allow, v := LocalTestsAllowPair(
+                ebp, policy : Raw := raw, MaxQuotients := MaxQuotients
+            );
             if allow then
                 BWupperLocal := bval_int;
                 upperDone := true;
@@ -110,6 +144,8 @@ BWBoundsFromPairs := function(d, evaluated_pairs, bM, bT, policy)
                     reduced_G_order   := #ebp1`G,
                     reduced_Ker_order := #Kernel(ebp1`pi),
                     certificate       := "",
+                    certificate_kind  := "",
+                    proof_scope       := "upper_only",
                     local_verdict     := v
                 >);
             elif sound then
@@ -117,7 +153,9 @@ BWBoundsFromPairs := function(d, evaluated_pairs, bM, bT, policy)
             end if;
         end if;
 
-        autoSolved, why, ebp1 := CertifyAdmissible(ebp, d : Policy := policy, Raw := raw);
+        autoSolved, why, ebp1, certKind, proofScope := CertifyAdmissibleDetailed(
+            ebp, d : Policy := policy, Raw := raw, SupplementDepth := SupplementDepth
+        );
         if autoSolved then
             BWlowerSplit := bval_int;
             Append(~splitCandidates, rec< FullCheckCandidateFormat |
@@ -130,6 +168,8 @@ BWBoundsFromPairs := function(d, evaluated_pairs, bM, bT, policy)
                 reduced_G_order   := #ebp1`G,
                 reduced_Ker_order := #Kernel(ebp1`pi),
                 certificate       := why,
+                certificate_kind  := certKind,
+                proof_scope       := proofScope,
                 local_verdict     := LocalVerdictUnknown
             >);
             break;   // sorted: nothing later can raise either bound

@@ -19,11 +19,25 @@ values disagree with the freshly computed ones is reported and left alone.
 With --verify it instead recomputes rows that are ALREADY filled in, as if the
 data files were empty, and reports every cell where the fresh value disagrees
 with what is on disk. Nothing is written in this mode. Use --verify-sample to
-spot-check a random subset rather than all 512,614 rows.
+spot-check a random subset rather than all 512,614 rows, and --only-status
+to restrict either mode to rows with a given stored status, e.g.
+
+    python3 run_parallel.py --ordering prp --verify --only-status 1,2,3
+
+re-checks every row whose bracket was ever moved off b_M or b_T -- the rows
+an older, less careful version of the certificates or local tests could have
+got wrong.
 
 Mismatches are appended to --mismatch-log as they are found, not at the end of
 the run, so an interrupted verify pass still leaves a usable record. Pair that
 with --quiet to suppress the per-chunk progress chatter.
+
+Verified witness fields (data/witnesses/verified_<ordering>.txt, see
+data/witnesses/README.md) are fed into Magma BEFORE Phase 2, so pairs with
+b(pi,phi) <= b_witness need not be tested at all (and b_witness=b_T returns
+immediately).  The witness's stored b_M,b_T are checked against fresh Phase 1
+before it can prune anything.  The merge step then checks the witness again as
+a defence-in-depth consistency check.  --no-witnesses disables all of this.
 
 All of the mathematics lives in magma/ -- see magma/README.md. This script
 knows only two things about it: how to invoke an entry point, and how to turn
@@ -32,6 +46,7 @@ knows only two things about it: how to invoke an entry point, and how to turn
 
 import os
 import sys
+import ast
 import argparse
 import datetime
 import subprocess
@@ -49,6 +64,7 @@ COLUMNS = [
     "malle_b_prp", "malle_turkelli_b_prp", "malle_wang_b_prp", "malle_b_status_prp",
 ]
 NULL = r"\N"
+STATUS_WANG_UNKNOWN = "4"   # b_T known, b_W not (see b_values)
 
 # Repo layout: this script lives at the repository root; magma/ and data/ are
 # subdirectories of it.
@@ -109,15 +125,20 @@ def b_values(b_M, b_T, bw_lower, bw_upper):
               1 : b_M < b_W = b_T
               2 : b_M = b_W < b_T
               3 : b_M < b_W < b_T
-             \\N : the comparison cannot be determined from [L, U]
+              4 : b_M < b_T, and the comparisons cannot be determined
+                  from [L, U] (so b_W is unknown)
 
     Each comparison is resolved independently; the status is set only when BOTH
     resolve.  This can succeed even when b_W itself is not pinned down -- e.g.
     b_M=1, b_T=5, [L,U]=[2,4] proves b_M < b_W < b_T (status 3) without knowing
     the exact value of b_W.
 
-    Note: status code 4 (turkelli known, wang unknown) is applied downstream by
-    scripts/set_status_4.py, not here.
+    Status 4 used to be applied downstream by scripts/set_status_4.py.  It is
+    now emitted here, because a stored 4 next to a freshly computed \\N made
+    every --retry-unresolved row a CONFLICT and every --verify row a
+    MISMATCH.  It is exactly the "neither comparison resolves" case: then
+    L < U (else both resolve), so b_W is \\N, and b_M < b_T.  The script is
+    still correct, and idempotent, on files written before this change.
     """
     L, U = bw_lower, bw_upper
 
@@ -141,6 +162,9 @@ def b_values(b_M, b_T, bw_lower, bw_upper):
 
     status = {("eq", "eq"): "0", ("lt", "eq"): "1",
               ("eq", "lt"): "2", ("lt", "lt"): "3"}.get((mw, wt), NULL)
+    if status == NULL:
+        assert wang == NULL and b_M < b_T
+        status = STATUS_WANG_UNKNOWN
 
     return [str(b_M), str(b_T), wang, status]
 
@@ -219,7 +243,14 @@ def compare_row(label, old, new, colnames):
     A stored \\N against a computed value is NOT a mismatch: it just means that
     cell had never been computed. A stored value against a computed \\N IS a
     mismatch -- we used to be able to determine it and now cannot.
+
+    A stored status 4 ("b_W unknown") is a placeholder, not a determination,
+    so it is treated like \\N: replacing it by 0-3 is the point of a retry,
+    not a conflict.  The four cells are (b, turkelli, wang, status).
     """
+    old = list(old)
+    if old[3] == STATUS_WANG_UNKNOWN and old[2] == NULL:
+        old[3] = NULL
     if all(o == NULL for o in old):
         return "new", ""
     bad = [(c, o, n) for c, o, n in zip(colnames, old, new)
@@ -236,14 +267,18 @@ def compare_row(label, old, new, colnames):
 def parse_outfile(outfile):
     """Read a (possibly partial) Magma output file.
 
-    Lines are  index|b_M|b_T|lo|up[|seconds]  or  index|ERROR|message.
-    Returns (results, errors, seconds) keyed by group index.  Anything
-    unparseable -- e.g. a last line cut off by a kill -- is ignored, so that
-    group simply counts as unfinished.
+    Lines are  index|b_M|b_T|lo|up[|seconds[|phase1]]  or  index|ERROR|message.
+    Returns (results, errors, seconds, provisional): the first three keyed by
+    group index, provisional the set of indices whose latest result line is
+    the Phase-1-only line index|b_M|b_T|b_M|b_T|seconds|phase1 (b_T exact,
+    b_W bracket still trivial).  A later full line for the same index clears
+    it; a later ERROR line (Phase 2 failed) keeps the Phase 1 values.
+    Anything unparseable -- e.g. a last line cut off by a kill -- is ignored,
+    so that group simply counts as unfinished.
     """
-    results, errors, seconds = {}, {}, {}
+    results, errors, seconds, provisional = {}, {}, {}, set()
     if not os.path.exists(outfile):
-        return results, errors, seconds
+        return results, errors, seconds, provisional
     with open(outfile) as f:
         for ln in f:
             ln = ln.strip()
@@ -263,12 +298,173 @@ def parse_outfile(outfile):
                 results[i] = tuple(int(x) for x in parts[1:5])
             except ValueError:
                 continue
+            if len(parts) >= 7 and parts[6].strip() == "phase1":
+                provisional.add(i)
+            else:
+                provisional.discard(i)
             if len(parts) >= 6:
                 try:
                     seconds[i] = float(parts[5])
                 except ValueError:
                     pass
-    return results, errors, seconds
+    return results, errors, seconds, provisional
+
+
+def _iter_logical_lines(path):
+    """Yield logical text lines, joining Magma ``\\\n`` continuations.
+
+    Magma's pretty-printer may wrap long strings by writing a backslash at the
+    end of a physical line.  Verified witness rows can therefore span several
+    physical lines even though they are logically one pipe-separated record.
+    The verifier now writes through a raw IO channel, but accepting the old
+    continuation format keeps already-generated certificate files usable.
+
+    Yields ``(line, complete)`` where ``complete`` is false only for a final
+    unterminated logical line (which callers should treat as a partial write).
+    """
+    pending = ""
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            complete = raw.endswith("\n")
+            physical = raw[:-1] if complete else raw
+            if physical.endswith("\\"):
+                pending += physical[:-1]
+                continue
+            yield pending + physical, complete
+            pending = ""
+    if pending:
+        yield pending, False
+
+
+def _parse_witness_coeffs(text):
+    """Parse and validate a witness coefficient vector without executing it."""
+    try:
+        value = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        raise ValueError("invalid polynomial coefficient vector")
+    if not isinstance(value, (list, tuple)) or not value:
+        raise ValueError("polynomial coefficient vector must be a nonempty list")
+    if any(type(c) is not int for c in value):
+        raise ValueError("polynomial coefficients must all be integers")
+    return tuple(value)
+
+
+def _candidate_witness_polys(verified_path):
+    """Return the currently offered (label, polynomial) witnesses.
+
+    The ordering is inferred from verified_disc.txt / verified_prp.txt.  If the
+    source witnesses.txt is unavailable (for example in a custom witness
+    directory containing only a verified file), return None and retain the old
+    behaviour rather than guessing that every verification is stale.
+    """
+    base = os.path.basename(verified_path)
+    ordering = None
+    if base.startswith("verified_") and base.endswith(".txt"):
+        ordering = base[len("verified_"):-len(".txt")]
+    source = os.path.join(os.path.dirname(verified_path), "witnesses.txt")
+    if ordering not in ORDERINGS or not os.path.exists(source):
+        return None
+
+    offered = defaultdict(set)
+    with open(source, encoding="utf-8") as fh:
+        for raw in fh:
+            ln = raw.strip()
+            if not ln or ln.startswith("#") or ln.startswith("label|"):
+                continue
+            parts = raw.rstrip("\n").split("|", 4)
+            if len(parts) < 3:
+                continue
+            label, offered_ordering, poly = (x.strip() for x in parts[:3])
+            if offered_ordering not in ("both", ordering):
+                continue
+            try:
+                offered[label].add(_parse_witness_coeffs(poly))
+            except ValueError:
+                # The Magma verifier will report malformed witness rows.
+                continue
+    return offered
+
+
+def load_witnesses(path):
+    """Read a verified-witness file (data/witnesses/verified_<ordering>.txt,
+    written by magma/verify_witnesses_<ordering>.m).
+
+    Returns (best, errors):
+      best:   label -> (b_witness, b_M, b_T, identification_exact, source), keeping the
+              witness with the largest b_witness for each label;
+      errors: label -> list of verification/staleness error messages.
+
+    New verifier output includes the polynomial coefficient vector.  When the
+    neighbouring witnesses.txt is available, a verified row is accepted only
+    if that exact (label, polynomial) is still offered for this ordering.  This
+    prevents an edited witnesses.txt from silently reusing an old certificate.
+    Legacy rows without the polynomial field are rejected and should simply be
+    regenerated with magma/verify_witnesses_<ordering>.m.
+
+    A missing verified file just means no witnesses.  Lines that do not parse,
+    or that were cut off mid-write, are skipped.
+    """
+    best, errors = {}, defaultdict(list)
+    if not os.path.exists(path):
+        return best, errors
+    offered = _candidate_witness_polys(path)
+    for raw, complete in _iter_logical_lines(path):
+        if not complete:
+            continue
+        ln = raw.strip()
+        if not ln or ln.startswith("#") or ln.startswith("label|"):
+            continue
+        parts = ln.split("|")
+        label = parts[0]
+        if len(parts) >= 2 and parts[1] == "ERROR":
+            errors[label].append("|".join(parts[2:]))
+            continue
+        if len(parts) < 7:
+            continue
+        if offered is not None:
+            if len(parts) < 8:
+                errors[label].append(
+                    "legacy verified witness has no polynomial fingerprint; "
+                    "rerun magma/verify_witnesses_<ordering>.m")
+                continue
+            try:
+                verified_poly = _parse_witness_coeffs(parts[7])
+            except ValueError as exc:
+                errors[label].append(f"bad polynomial fingerprint: {exc}")
+                continue
+            if verified_poly not in offered.get(label, set()):
+                errors[label].append(
+                    "stale verified witness: this polynomial is no longer "
+                    "present in witnesses.txt for this ordering")
+                continue
+        try:
+            bw, identification_exact, bM, bT = (int(x) for x in parts[1:5])
+        except ValueError:
+            continue
+        if label not in best or bw > best[label][0]:
+            best[label] = (bw, bM, bT, bool(identification_exact), parts[6])
+    return best, errors
+
+
+def apply_witness(label, bM, bT, lo, up, witnesses):
+    """Raise the lower bound with a verified witness field, if there is one.
+
+    Returns (lo, conflict): the new lower bound, and None or a description of
+    why the witness cannot be right together with this computation (it
+    disagrees on b_M or b_T, or exceeds the upper bound).  A witness only
+    ever moves lo; it never touches up.
+    """
+    w = witnesses.get(label)
+    if w is None:
+        return lo, None
+    bw, wbM, wbT, _, src = w
+    if (wbM, wbT) != (bM, bT):
+        return lo, (f"{label}  witness ({src}) has b_M={wbM}, b_T={wbT}; "
+                    f"computed b_M={bM}, b_T={bT}")
+    if bw > up:
+        return lo, (f"{label}  witness ({src}) proves b_W >= {bw}, but the "
+                    f"computed upper bound is {up}")
+    return max(lo, bw), None
 
 
 def run_chunk(args):
@@ -281,7 +477,8 @@ def run_chunk(args):
     re-queues them one per chunk, so one slow group cannot take others down
     with it).
     """
-    n, indices, workdir, magma, entry, magma_dir, timeout = args
+    (n, indices, workdir, magma, entry, magma_dir, timeout, known_lowers,
+     memlimit, phase1_only) = args
     tag = f"{n}_{indices[0]}_{indices[-1]}_{len(indices)}"
     idxfile = os.path.join(workdir, f"idx_{tag}.txt")
     outfile = os.path.join(workdir, f"out_{tag}.txt")
@@ -289,6 +486,13 @@ def run_chunk(args):
         f.write(" ".join(map(str, indices)))
     if os.path.exists(outfile):
         os.remove(outfile)
+
+    knownlowerfile = None
+    if known_lowers:
+        knownlowerfile = os.path.join(workdir, f"known_{tag}.txt")
+        with open(knownlowerfile, "w", encoding="utf-8") as fh:
+            for i, bw, bM, bT in known_lowers:
+                fh.write(f"{i}|{bw}|{bM}|{bT}\n")
 
     # cwd = magma/ so that the `load "lib/..."` lines in the entry point
     # resolve.  idxfile/outfile are absolute, so they are unaffected.
@@ -298,7 +502,14 @@ def run_chunk(args):
     # there forever printing ">"; with stdin closed it hits EOF and exits, so
     # the error surfaces here instead of hanging the whole pool.
     cmd = [magma, "-b", f"n:={n}",
-           f"idxfile:={idxfile}", f"outfile:={outfile}", entry]
+           f"idxfile:={idxfile}", f"outfile:={outfile}"]
+    if knownlowerfile is not None:
+        cmd.append(f"knownlowerfile:={knownlowerfile}")
+    if memlimit:
+        cmd.append(f"memlimit:={int(memlimit * 2**30)}")
+    if phase1_only:
+        cmd.append("phase1only:=1")
+    cmd.append(entry)
     timed_out = False
     proc = None
     try:
@@ -314,6 +525,19 @@ def run_chunk(args):
     if not timed_out and (proc.returncode != 0 or not os.path.exists(outfile)):
         why = (f"exit code {proc.returncode}" if proc.returncode != 0
                else "produced no output file")
+        if proc.returncode < 0:
+            # subprocess reports death by signal N as -N.  Our own --timeout
+            # never lands here (that is TimeoutExpired), so the signal came
+            # from outside: SIGTERM (15) from a memory-pressure killer
+            # (systemd-oomd, earlyoom) or a job scheduler, SIGKILL (9) from
+            # the kernel OOM killer.
+            try:
+                import signal as _signal
+                sig = _signal.Signals(-proc.returncode).name
+            except (ValueError, AttributeError):
+                sig = f"signal {-proc.returncode}"
+            why += (f" (killed by {sig} from outside Magma -- usually memory "
+                    f"pressure; try fewer --workers or --memlimit-gb)")
         out = (proc.stdout or "").strip()
         tail = "\n".join(out.splitlines()[-15:]) if out else "(no output)"
 
@@ -338,9 +562,14 @@ def run_chunk(args):
             f"    cwd:     {magma_dir}\n"
             f"    --- last lines of Magma output ---\n{tail}{hint}")
 
-    results, errors, seconds = parse_outfile(outfile)
-    unfinished = [i for i in indices if i not in results and i not in errors]
-    return n, results, errors, seconds, unfinished, timed_out
+    results, errors, seconds, provisional = parse_outfile(outfile)
+    # A group with only its Phase 1 line was cut off during Phase 2 (unless
+    # Phase 2 was skipped on purpose).  Its b_M/b_T are still returned.
+    if phase1_only:
+        provisional = set()
+    unfinished = [i for i in indices
+                  if (i not in results or i in provisional) and i not in errors]
+    return n, results, errors, seconds, unfinished, timed_out, provisional
 
 
 # --------------------------------------------------------------------------
@@ -369,6 +598,15 @@ def main():
     ap.add_argument("--timeout", type=float, default=None, metavar="SEC",
                     help="kill a Magma chunk after this many seconds; the rows "
                          "stay \\N and are retried next run (default: no limit)")
+    ap.add_argument("--phase1-only", action="store_true",
+                    help="compute only b_M and b_T (skip the Phase 2 b_W "
+                         "search); rows get status 0 or 4. A later "
+                         "--retry-unresolved run does Phase 2")
+    ap.add_argument("--memlimit-gb", type=float, default=None, metavar="GB",
+                    help="pass memlimit:= to Magma, which calls SetMemoryLimit, "
+                         "so a group that needs more memory than this fails "
+                         "inside Magma instead of the whole machine running out "
+                         "(default: no limit)")
     ap.add_argument("--magma-dir", default=MAGMA_DIR,
                     help="directory containing the Magma entry points and lib/ "
                          "(default: <repo>/magma)")
@@ -385,6 +623,14 @@ def main():
                     help="where to APPEND per-group Magma errors and groups "
                          "that timed out on their own "
                          "(default: <repo>/bconstant_errors.log)")
+    ap.add_argument("--witness-dir",
+                    default=os.path.join(REPO_ROOT, "data", "witnesses"),
+                    help="directory holding verified_<ordering>.txt "
+                         "(default: <repo>/data/witnesses)")
+    ap.add_argument("--no-witnesses", action="store_true",
+                    help="ignore verified witness fields; by default the best "
+                         "verified witness is fed into Magma before Phase 2 "
+                         "and is also checked again when the row is merged")
     ap.add_argument("--dry-run", action="store_true",
                     help="just report what's missing; don't call Magma")
     ap.add_argument("--quiet", action="store_true",
@@ -420,6 +666,16 @@ def main():
     grp.add_argument("--seed", type=int, default=0,
                      help="random seed for --verify-sample (default 0, so the "
                           "same sample is reproducible)")
+    grp.add_argument("--only-status", default=None, metavar="CODES",
+                     help="restrict --verify (or --retry-unresolved) to rows "
+                          "whose STORED status in this ordering is one of "
+                          "CODES, comma-separated, N for \\N; e.g. 1,2,3 to "
+                          "re-check every row whose bracket ever moved off b_M "
+                          "or b_T")
+    grp.add_argument("--labels-file", default=None, metavar="PATH",
+                     help="restrict --verify (or --retry-unresolved) to the "
+                          "labels listed in PATH (one per line, e.g. 24T8727; "
+                          "blank lines and # comments ignored)")
     grp.add_argument("--mismatch-log",
                      default=os.path.join(REPO_ROOT, "bconstant_mismatches.log"),
                      help="where to APPEND mismatches found by --verify, as they "
@@ -428,6 +684,8 @@ def main():
 
     if args.verify_sample is not None and not args.verify:
         ap.error("--verify-sample only makes sense with --verify")
+    if args.phase1_only and args.verify:
+        ap.error("--verify needs the full computation; drop --phase1-only.")
     if args.retry_unresolved and args.verify:
         ap.error("--retry-unresolved writes; --verify does not. Pick one.")
     if args.force_overwrite and not args.retry_unresolved:
@@ -437,11 +695,30 @@ def main():
     target_offsets = [COLUMNS.index(c) for c in cfg["cols"]]
     sentinel_off = COLUMNS.index(cfg["sentinel"])
     wang_off = COLUMNS.index(cfg["cols"][2])
+    status_off = COLUMNS.index(cfg["cols"][3])
+    only_labels = None
+    if args.labels_file is not None:
+        with open(args.labels_file, encoding="utf-8") as fh:
+            only_labels = {ln.split("#", 1)[0].strip() for ln in fh}
+        only_labels.discard("")
+    only_status = None
+    if args.only_status is not None:
+        only_status = {NULL if c.strip().upper() == "N" else c.strip()
+                       for c in args.only_status.split(",") if c.strip()}
     entry = args.entry or cfg["entry"]
 
     entry_path = os.path.join(args.magma_dir, entry)
     if not args.dry_run and not os.path.exists(entry_path):
         sys.exit(f"error: Magma entry point not found: {entry_path}")
+
+    witnesses = {}
+    if not args.no_witnesses:
+        wpath = os.path.join(args.witness_dir, f"verified_{args.ordering}.txt")
+        witnesses, werrors = load_witnesses(wpath)
+        if witnesses or werrors:
+            print(f"[wit ] {len(witnesses)} verified witness label(s) from {wpath}"
+                  + (f"; {len(werrors)} label(s) with verification ERRORs, "
+                     f"ignored" if werrors else ""))
 
     degrees = parse_degrees(args.degrees)
     workdir = os.path.abspath(
@@ -496,6 +773,20 @@ def main():
                 print(f"[plan] degree {n}: {len(targets)}/{len(rows)} groups "
                       f"to compute{extra}")
 
+        if only_labels is not None:
+            targets = [i for i in targets if f"{n}T{i}" in only_labels]
+            if not targets:
+                continue
+
+        if only_status is not None:
+            targets = [i for i in targets
+                       if idx_to_row[i][status_off] in only_status]
+            if not args.quiet:
+                print(f"[plan] degree {n}: {len(targets)} groups with stored "
+                      f"status in {sorted(only_status)}")
+            if not targets:
+                continue
+
         for c in chunked(targets, args.chunk_size):
             tasks.append((n, c))
 
@@ -513,7 +804,18 @@ def main():
     mode = "VERIFY (nothing will be written)" if args.verify else "fill"
     print(f"\nLaunching {len(tasks)} chunks on {args.workers} workers "
           f"[{mode}]\n(scratch: {workdir})\n" + "=" * 60, flush=True)
-    payloads = [(n, c, workdir, args.magma, entry, args.magma_dir, args.timeout)
+    def known_lower_rows(n, chunk):
+        rows = []
+        for i in chunk:
+            w = witnesses.get(f"{n}T{i}")
+            if w is None:
+                continue
+            bw, wbM, wbT, _, _ = w
+            rows.append((i, bw, wbM, wbT))
+        return rows
+
+    payloads = [(n, c, workdir, args.magma, entry, args.magma_dir, args.timeout,
+                 known_lower_rows(n, c), args.memlimit_gb, args.phase1_only)
                 for (n, c) in tasks]
     done_chunks = defaultdict(int)
     n_failed = [0]                # so the first failure can be shown in full
@@ -552,7 +854,8 @@ def main():
                     p = futs.pop(fut)
                     n, chunk = p[0], p[1]
                     try:
-                        _, results, errors, seconds, unfinished, timed_out = fut.result()
+                        (_, results, errors, seconds, unfinished, timed_out,
+                         provisional) = fut.result()
                     except Exception as e:
                         n_failed[0] += 1
                         if n_failed[0] == 1:
@@ -561,9 +864,16 @@ def main():
                                   f"{chunk[0]}..{chunk[-1]}:\n{e}")
                             print("!" * 60 + "\n", flush=True)
                         else:
+                            first = str(e).splitlines()[0] if str(e) else ""
                             print(f"[ERR ] degree {n} chunk {chunk[0]}..{chunk[-1]}: "
-                                  f"{type(e).__name__} (left as \\N, will retry)",
+                                  f"{type(e).__name__}: {first} (left as \\N, will retry)",
                                   flush=True)
+                        # Every failed chunk goes to the error log, not just
+                        # the first, so that a run can be diagnosed afterwards.
+                        first = str(e).splitlines()[0] if str(e) else type(e).__name__
+                        for i in chunk:
+                            log_line(args.error_log,
+                                     f"{n}T{i}\t{args.ordering}\tPROCESS\t{first}")
                         done_chunks[n] += 1
                         continue
 
@@ -571,7 +881,9 @@ def main():
                     # one per chunk, so whichever one is slow times out alone.
                     if unfinished and len(chunk) > 1:
                         for i in unfinished:
-                            q = (n, [i]) + tuple(p[2:])
+                            one_known = [r for r in p[7] if r[0] == i]
+                            q = (n, [i], p[2], p[3], p[4], p[5], p[6], one_known,
+                                 p[8], p[9])
                             futs[ex.submit(run_chunk, q)] = q
                         expected[n] += len(unfinished)
                         print(f"[requ] degree {n}: {len(unfinished)} unfinished "
@@ -581,8 +893,20 @@ def main():
                         why = "timed out" if timed_out else "no output"
                         n_failed[0] += 1      # never checked: --verify must not pass
                         for i in unfinished:
-                            print(f"[TIME] {n}T{i}: {why} (left as \\N)", flush=True)
-                            log_line(args.error_log, f"{n}T{i}\t{args.ordering}\t{why}")
+                            if i in provisional and not args.verify:
+                                print(f"[TIME] {n}T{i}: {why} in Phase 2 (b_M, b_T "
+                                      f"written, b_W left as \\N)", flush=True)
+                                log_line(args.error_log,
+                                         f"{n}T{i}\t{args.ordering}\t{why} in Phase 2")
+                            else:
+                                print(f"[TIME] {n}T{i}: {why} (left as \\N)", flush=True)
+                                log_line(args.error_log, f"{n}T{i}\t{args.ordering}\t{why}")
+
+                    # A Phase-1-only result says nothing new about b_W, so a
+                    # --verify pass must not compare it against the data.
+                    if args.verify and provisional:
+                        results = {i: r for i, r in results.items()
+                                   if i not in provisional}
 
                     for i, msg in errors.items():
                         print(f"[MERR] {n}T{i}: {msg}", flush=True)
@@ -594,8 +918,25 @@ def main():
 
                     st = state[n]
                     for i, (bM, bT, lo, up) in results.items():
-                        vals = b_values(bM, bT, lo, up)
                         row = st["idx_to_row"][i]
+                        # A Phase-1-only result (--phase1-only, or Phase 2 cut
+                        # off) only fills rows whose b_T is still blank; any
+                        # row with b_T already has at least as much.
+                        if ((args.phase1_only or i in provisional)
+                                and row[target_offsets[1]] != NULL):
+                            continue
+                        lo, wconflict = apply_witness(f"{n}T{i}", bM, bT, lo, up,
+                                                      witnesses)
+                        if wconflict is not None:
+                            # A verified field contradicts this computation.
+                            # One of the two is wrong; write nothing.
+                            tally["witness_conflict"] += 1
+                            mismatches.append(wconflict)
+                            log_mismatch("WITNESS CONFLICT " + wconflict)
+                            print(f"[WITNESS CONFLICT, not written] {wconflict}",
+                                  flush=True)
+                            continue
+                        vals = b_values(bM, bT, lo, up)
 
                         if args.verify:
                             old = [row[off] for off in target_offsets]
@@ -658,6 +999,11 @@ def main():
     finally:
         if mlog[0] is not None:
             mlog[0].close()
+
+    if tally["witness_conflict"]:
+        print("=" * 60)
+        print(f"{tally['witness_conflict']} row(s) contradicted a verified witness "
+              f"field and were NOT written; see {args.mismatch_log}.")
 
     if args.retry_unresolved:
         print("=" * 60)

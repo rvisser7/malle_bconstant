@@ -43,6 +43,7 @@ load "lib/driver.m";
 // ---------------------------------------------------------------------
 if assigned n then
     n_int := StringToInteger(n);
+    if assigned memlimit then SetMemoryLimit(StringToInteger(memlimit)); end if;
     if assigned outfile then out := outfile; else out := Sprintf("bconst_results_%o.txt", n_int); end if;
     if assigned idxfile then
         raw := Read(idxfile);
@@ -50,8 +51,15 @@ if assigned n then
     else
         indices := [1 .. NumberOfTransitiveGroups(n_int)];
     end if;
-    ComputeIndices(n_int, indices, out);
+    p1only := false;
+    if assigned phase1only then p1only := phase1only eq "1"; end if;
+    if assigned knownlowerfile then
+        known := ReadKnownLowers(knownlowerfile);
+        ComputeIndices(n_int, indices, out : KnownLowers := known, Phase1Only := p1only);
+    else
+        ComputeIndices(n_int, indices, out : Phase1Only := p1only);
+    end if;
 else
-    print "Error: no degree. Use: magma -b n:=<degree> [idxfile:=path] [outfile:=path] compute_disc.m";
+    print "Error: no degree. Use: magma -b n:=<degree> [idxfile:=path] [outfile:=path] [knownlowerfile:=path] [memlimit:=bytes] [phase1only:=1] compute_disc.m";
 end if;
 quit;

@@ -1,0 +1,210 @@
+# Witness fields for lower bounds on Wang's b_W.  See data/witnesses/README.md.
+#
+# One field per line, five |-separated fields:
+#
+#   label    transitive group label nTk of the Galois group of poly
+#   ordering disc, prp or both: which column(s) the witness is offered to
+#   poly     coefficients, constant term first, LMFDB style: [c0,c1,...,cn].
+#            Degree n: a field with Galois group nTk.  Any other degree: a
+#            RESIDUAL witness, a field whose Galois group is a quotient G/M
+#            with M peelable by the split tower (see README.md).
+#   source   where the field came from: an LMFDB label, or "constructed"
+#            (no spaces: the verifier strips them)
+#   note     free text (optional)
+#
+# Nothing on this line is trusted.  magma/verify_witnesses_{disc,prp}.m
+# parses the coefficient vector as data (never eval), recomputes and proves the
+# Galois group, the intersection with Q(mu_d), the pair
+# (pi, phi) the field witnesses, and b(pi, phi), and writes the results to
+# verified_{disc,prp}.txt, which is what run_parallel.py reads.
+#
+label|ordering|poly|source|note
+6T5|disc|[4,0,0,-2,0,0,1]|constructed|x^6-2x^3+4, cube roots of 1+-sqrt(-3); Kluners' C3 wr C2 with Q(sqrt -3) inside; smoke test, expect b_witness = b_W = 2 (disc)
+#
+# Residual witnesses: degree-16 fields for G/O_5(G), F = Q(sqrt 5), not
+# containing zeta_5.  O_5(G) is a complemented elementary abelian 5-group
+# inside [G,G] in all six groups.
+20T105|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/O5(G); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T
+20T111|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/O5(G); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T
+20T390|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/O5(G); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T
+20T386|disc|[76,-256,784,-1616,2716,-3688,3976,-3408,2162,-832,56,128,-74,16,4,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m40|residual witness for G/O5(G); H = M16, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T
+20T396|disc|[15625,0,-37500,0,40500,0,-23000,0,8075,0,-1800,0,260,0,-20,0,1]|PARI-bnrclassfield-Q(sqrt-5)-m40|residual witness for G/O5(G); H = QD16, Gal(K/Q(sqrt5)) = D8; expect b_witness = b_T
+20T397|disc|[111045689000000,-171736784000000,95714448000000,-18991071640000,-1939992521000,1253116572000,-76821581400,-26955558320,3083021051,283142072,-42555092,-1642576,281220,5424,-872,-8,1]|PARI-bnrclassfield-Q(sqrt5)-m3280|residual witness for G/O5(G); H = Q16, Gal(K/Q(sqrt5)) = C8; expect b_witness = b_T
+#
+# Residual witnesses for the disc-ordering batch of Oct 2026 (towers of one to
+# three nilpotent complemented layers inside [G,G]).
+30T1417|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/M (tower O5, C3^2); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T = 2
+30T1418|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/M (tower O5, C3^2); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T = 2
+30T2277|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/M (tower O5, C3^2); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T = 2
+30T2278|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/M (tower O5, C3^2); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T = 2
+30T3733|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/M (tower O5, C2^4, C3^2); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T = 4
+30T3743|disc|[1711,9889,19169,19024,28871,3012,27841,-8493,18077,-7367,6096,-1822,861,-154,49,-4,1]|PARI-bnrclassfield-Q(sqrt5)-m145|residual witness for G/M (tower O5, C2^4, C3^2); H = C4:C4, Gal(K/Q(sqrt5)) = C4 x C2; expect b_witness = b_T = 4
+20T479|disc|[1,-8,22,-2,-120,200,262,-1246,1007,2168,-5546,2874,6346,-12346,5952,8270,-15667,8270,5952,-12346,6346,2874,-5546,2168,1007,-1246,262,200,-120,-2,22,-8,1]|PARI-bnrclassfield-Q(zeta5)-m20|residual witness for G/O5(G); H = SmallGroup(32,7), Gal(K/Q(zeta5)) = C2^3; expect b_witness = b_T = 4
+20T508|disc|[271361,-870696,2318176,-4612872,8551380,-13387480,17840016,-21922440,23341812,-21782008,17290080,-10944088,5735364,-1549224,-979632,970600,-53242,-294200,-20192,246760,-155316,56184,-18064,232,4116,-3432,2208,-1224,540,-184,48,-8,1]|PARI-bnrclassfield-Q(sqrt5,i)-m40|residual witness for G/O5(G); H = SmallGroup(32,24), Gal(K/Q(sqrt5)) = SmallGroup(16,3), K has no zeta5; expect b_witness = b_T = 3
+30T2563|disc|[271361,-870696,2318176,-4612872,8551380,-13387480,17840016,-21922440,23341812,-21782008,17290080,-10944088,5735364,-1549224,-979632,970600,-53242,-294200,-20192,246760,-155316,56184,-18064,232,4116,-3432,2208,-1224,540,-184,48,-8,1]|PARI-bnrclassfield-Q(sqrt5,i)-m40|residual witness for G/M (tower O5, C3^2); H = SmallGroup(32,24); expect b_witness = b_T = 2
+34T20|disc|[173708132978521123,-18629093610278842,6348580010035453,-878534630827522,145011574828215,-14181376602130,2072169910951,-153169503963,15567055987,-1261782801,74625020,-5665656,301784,-10475,842,-3,1]|PARI-bnrclassfield-Q(sqrt17)-m4539|residual witness for G/O17(G); H = Q16, Gal(K/Q(sqrt17)) = C8; expect b_witness = b_T = 3
+26T34|disc|[3251,-5216,-1317115,9874648,1824351,-80762123,-38515465,153960992,116421234,-89493850,-92050825,21547604,34484035,-1684592,-7333212,-198969,953584,50324,-77260,-3874,3773,121,-99,-1,1]|PARI-Q8/Q(sqrt13)-m221-times-cubic-of-Q(zeta13)|residual witness for G/O13(G); H = C3 x Q8, Gal(K/F) = C4, F = sextic subfield of Q(zeta13); expect b_witness = b_T = 7 (verifies to 3 without the twist refinement in witness_body.m, 7 with it)
+34T34|disc|[1,0,18,0,35,0,358,0,14315,0,62901,0,52752,0,15335,0,12751,0,12156,0,3775,0,-764,0,-475,0,137,0,103,0,18,0,1]|PARI-bnrclassfield-Q(i)-m17-cyclic16|residual witness for G/O17(G); H = SmallGroup(32,17), Gal(K/F) = C2^2, F = Q(zeta17)^+; b = 9 = b_T with EXACT Frobenius (PARI idealfrobenius + GAP); cycle-type narrowing alone cannot fix phi up to Aut(C8) and gave 3, but twisting (WitnessTwistPair) realises every Aut(C8)-twist, so expect b_witness = b_T = 9
+34T33|disc|[374544,0,-209411712,0,26477190464,0,-187114710016,0,453898967896,0,-508483431360,0,324865801680,0,-131986115040,0,36176949705,0,-6908776200,0,933155160,0,-89288760,0,5983014,0,-272952,0,8024,0,-136,0,1]|PARI-bnrclassfield-Q(sqrt2)-m136-cyclic16|residual witness for G/O17(G); H = Q32, Gal(K/Q(sqrt17)) = Q16; expect b_witness = b_T = 3
+#
+# Residual witnesses for the last ten unresolved degree-20 groups (disc
+# ordering, Oct 2026), found with scripts/witness_search/.  In all ten,
+# G = O_5(G) : H with O_5(G) = C5^4 complemented inside [G,G], the only pairs
+# above b_M have F = Q(sqrt 5), and the leaf G/O_5(G) is non-split and
+# non-central, so no certificate applies.  Each field has Galois group H and
+# Q(sqrt 5) fixed by the required H0 (and no zeta_5 where H has a C4
+# quotient).  2-groups and 2O were identified exactly with PARI galoisinit;
+# the order-192/384 ones only statistically -- the verifier decides.
+20T498|disc|[6975590400,0,62199014400,0,-68823403200,0,2056749600,0,217203040,0,-3738680,0,-47560,0,290,0,1]|PARI-Kummer-over-L145(sqrt5)|residual witness for G/O5(G); H = [32,8], Gal(K/Q(sqrt5)) = M16 [16,6]; expect b_witness = b_T = 3
+20T550|disc|[15625,0,175000,0,545750,0,432000,0,147075,0,24800,0,2090,0,80,0,1]|PARI-2O-over-x^4-14x^2-20x-5|residual witness for G/O5(G); H = 2O [48,28], Gal(K/Q(sqrt5)) = SL(2,3); expect b_witness = b_T = 2
+20T583|disc|[-4336533680,6686282480,-3882489460,707427140,320687421,-133782229,-16460769,6011069,2548612,-44321,-198519,-19733,8364,637,-157,-5,1]|PARI-Kummer-over-L145(sqrt5)|residual witness for G/O5(G); H = [64,33], Gal(K/Q(sqrt5)) = [32,7]; expect b_witness = b_T = 4
+20T598|disc|[-4336533680,6686282480,-3882489460,707427140,320687421,-133782229,-16460769,6011069,2548612,-44321,-198519,-19733,8364,637,-157,-5,1]|PARI-Kummer-over-L145(sqrt5)|residual witness for G/O5(G); same H = [64,33] as 20T583, Gal(K/Q(sqrt5)) = [32,7]; expect b_witness = b_T = 4
+20T612|disc|[1438308497025,0,-492760535400,0,67498186140,0,-4799990880,0,193138146,0,-4476744,0,57996,0,-384,0,1]|PARI-central-lift-over-L145(sqrt5)|residual witness for G/O5(G); H = [64,35], Gal(K/Q(sqrt5)) = [32,6]; expect b_witness = b_T = 4
+20T782|disc|[625,0,-1500,0,-1830,0,3040,0,611,0,-800,0,-22,0,20,0,1]|PARI-Kummer-over-x^4-14x^2-20x-5(sqrt5)|residual witness for G/O5(G); H = 16T441 [192,1491] (statistical id), Gal(K/Q(sqrt5)) = [96,204]; expect b_witness = b_T = 3
+20T785|disc|[15625,0,75000,0,30750,0,-66000,0,12975,0,1200,0,-330,0,0,0,1]|PARI-Kummer-over-x^4-14x^2-20x-5(sqrt5)|residual witness for G/O5(G); H = 16T446 [192,1492] (statistical id), Gal(K/Q(sqrt5)) = [96,204]; expect b_witness = b_T = 3
+20T789|disc|[15625,0,-12500,0,13250,0,2000,0,575,0,400,0,170,0,20,0,1]|PARI-Kummer-over-x^4+8x+12(sqrt5)|residual witness for G/O5(G); H = 16T426 [192,202] (statistical id), Gal(K/Q(sqrt5)) = [96,204]; expect b_witness = b_T = 3
+20T879|disc|[625,0,-625,0,2000,0,-2500,0,1175,0,0,0,0,0,-5,0,1]|PARI-Kummer-over-x^4-x+1(sqrt5)|residual witness for G/O5(G); H = 16T749 [384,5606] (statistical id), Gal(K/Q(sqrt5)) = [192,1493]; expect b_witness = b_T = 3
+20T884|disc|[8390560000,0,4195280000,0,762112000,0,29312000,0,-2613200,0,-88000,0,7440,0,-150,0,1]|PARI-Kummer-over-x^4-x+1(sqrt5)|residual witness for G/O5(G); H = 16T740 [384,5607] (statistical id), Gal(K/Q(sqrt5)) = [192,1494]; expect b_witness = b_T = 3
+#
+# 18T899 = C3^6 : S6 (disc ordering).  O_3(G) = C3^6 is complemented and
+# inside [G,G]; the split tower peels it and stops at the leaf S6 -> C2 with
+# kernel A6 (neither nilpotent, odd nor central), F = Q(sqrt -3).  Any S6
+# sextic with disc in -3*Q^2 is a residual witness: its only abelian subfield
+# is Q(sqrt -3).  This one has disc -3 * 167^2 and is the smallest found.
+18T899|disc|[1,-1,2,0,0,0,1]|PARI-search-S6-sextic-disc-3*167^2|residual witness for G/O3(G) = S6; Gal(K/Q(sqrt-3)) = A6; expect b_witness = b_T = 2
+#
+# 24T24873 (disc ordering): the split tower peels O_2 = C2^12, then C3^6, both
+# complemented and inside [G,G], and stops at the leaf S6 -> C2 (kernel A6),
+# F = Q(sqrt -3) = Q(mu_6) -- the same leaf as 18T899, so the same S6 sextic
+# (disc -3 * 167^2) is a residual witness.
+24T24873|disc|[1,-1,2,0,0,0,1]|PARI-search-S6-sextic-disc-3*167^2|residual witness for G/M = S6, M = C2^12 . C3^6; Gal(K/Q(sqrt-3)) = A6; expect b_witness = b_T = 3
+#
+# 27T2099 (disc ordering): the split tower peels O_3 = C3^9 (complemented,
+# inside [G,G]) and stops at the leaf C2 x PSL(2,8) -> C2 (kernel PSL(2,8)),
+# F = Q(sqrt -3).  Witness: the compositum of the PSL(2,8) nonic LMFDB
+# 9.1.79082438656.1 (x^9-3x^8+12x^6-14x^5-2x^4+12x^2+x+1, disc 2^14 13^6)
+# with Q(sqrt -3); its only abelian subfield is Q(sqrt -3).
+27T2099|disc|[1,1,-11,12,146,-10,62,348,-137,23,147,-156,138,-86,50,-24,9,-3,1]|LMFDB-9.1.79082438656.1-compositum-Q(sqrt-3)|residual witness for G/O3(G) = C2 x PSL(2,8); Gal(K/Q(sqrt-3)) = PSL(2,8); expect b_witness = b_T = 2
+#
+# The last five degree-20 disc groups (Oct 2026).  Again G = O_5(G) : H with
+# O_5(G) = C5^4 complemented inside [G,G] and F = Q(sqrt 5); now Z(H) = C4 is
+# not inside H0 and H has a faithful 16-point representation whose 2-block
+# quotient is A4 x C2 or S4 x C2, so the witnesses are K8(sqrt delta),
+# K8 = L(sqrt 5).  554 and 662 identified exactly (PARI galoisinit); 783, 877,
+# 880 statistically, with the statistical twins 16T418 / 16T725 excluded
+# because the field contains the octic K8 and the A4/S4 quartic L.
+20T554|disc|[153654611,-32370362,60740592,341806011,162267788,8655344,71087799,-4673002,8890013,-510384,480291,-16613,13798,-198,193,-1,1]|PARI-Kummer-over-x^4-x^3-7x^2+2x+9(sqrt5)|residual witness for G/O5(G); H = [48,33] = C4 o SL(2,3) (exact id), Gal(K/Q(sqrt5)) = SL(2,3); expect b_witness = b_T = 2
+20T662|disc|[1301,1675,-9173,7439,2678,-3619,-1420,220,1421,29,-480,-53,115,10,-12,-1,1]|PARI-Kummer-over-x^4-x-1(sqrt5)|residual witness for G/O5(G); H = [96,192] (exact id), Gal(K/Q(sqrt5)) = GL(2,3); expect b_witness = b_T = 2
+20T783|disc|[160000,0,-240000,0,-96000,0,84000,0,22400,0,-1200,0,-420,0,0,0,1]|PARI-Kummer-over-x^4-7x^2-3x+1(sqrt5)|residual witness for G/O5(G); H = 16T423 [192,1509] (statistical id), Gal(K/Q(sqrt5)) = [96,204]; expect b_witness = b_T = 3
+20T877|disc|[32775625,0,-32775625,0,14026250,0,-3349125,0,486925,0,-44075,0,2430,0,-75,0,1]|PARI-Kummer-over-x^4-x+1(sqrt5)|residual witness for G/O5(G); H = 16T739 [384,20096] (statistical id), Gal(K/Q(sqrt5)) = [192,1494]; expect b_witness = b_T = 3
+20T880|disc|[1718786550625,0,90067417500,0,6705892875,0,310409500,0,14621000,0,254600,0,5675,0,80,0,1]|PARI-Kummer-over-x^4-x+1(sqrt5)|residual witness for G/O5(G); H = 16T763 [384,20095] (statistical id), Gal(K/Q(sqrt5)) = [192,1493]; expect b_witness = b_T = 3
+#
+# Degree 30, disc ordering: the Aut(A6) cluster.  For 30T4155/4156/4158/4161,
+# O_3(G) = C3^10 is complemented inside [G,G]; the leaf H = G/O_3 has order
+# 1440 and F = Q(sqrt -3) (d = 3), b_M = 1, b_T = 2.  H0 (fixing sqrt -3) is
+# S6, M10 or PGL(2,9).  Witnesses are LMFDB decics: for H = Aut(A6) (10T35)
+# a field whose quadratic subfield fixed by the required H0 is Q(sqrt -3)
+# (checked by sorting Frobenius into the cosets of A6, whose cycle types on 10
+# points are disjoint apart from 1^2 4^2); for H = C2 x PGL(2,9) the compositum
+# of a PGL(2,9) decic (10T30, quadratic subfield Q(sqrt -7)) with Q(sqrt -3).
+30T4155|disc|[8,-32,84,-120,84,0,-42,24,0,-4,1]|LMFDB-10.0.3539609321472.1|residual witness for G/O3(G) = Aut(A6) = 10T35; Gal(K~/Q(sqrt-3)) = S6; expect b_witness = b_T = 2
+30T4156|disc|[16,-2,21,24,-18,-12,32,-16,6,-2,1]|LMFDB-10.0.20155392000000.5|residual witness for G/O3(G) = Aut(A6) = 10T35; Gal(K~/Q(sqrt-3)) = M10 (disc in -3*Q^2); expect b_witness = b_T = 2
+30T4158|disc|[103,-865,3916,-10923,21525,-32271,38022,-35547,26178,-14485,5329,-595,-501,69,435,-516,345,-156,49,-10,1]|LMFDB-10.0.35450825752503.1-compositum-Q(sqrt-3)|residual witness for G/O3(G) = C2 x PGL(2,9); Gal(K~/Q(sqrt-3)) = PGL(2,9); expect b_witness = b_T = 2
+30T4161|disc|[-6,30,-62,64,44,-188,148,-40,5,-1,1]|LMFDB-10.4.2935341711360000.1|residual witness for G/O3(G) = Aut(A6) = 10T35, signature (4,3) as required (complex conjugation in S6 \ A6); Gal(K~/Q(sqrt-3)) = PGL(2,9); expect b_witness = b_T = 2
+#
+# Degree 30, disc ordering: small leaves of the O_5 family (Oct 2026).  For
+# these, O_5(G) = C5^6 is complemented inside [G,G] and F = Q(sqrt 5); the
+# leaf H = G/O_5 (order 192 / 384) acts on 24 points with 2-blocks,
+# elementary block kernel C2^3 and block quotient C2 x A4 or C2^2 x A4.
+# Witnesses K12(sqrt delta), K12 a degree-12 subfield of (A4 closure)(sqrt 5)
+# [or (sqrt 5, sqrt c)], found with scripts/witness_search/
+# search_kummer_fixed_field.py.  Galois groups and the subgroup fixing sqrt 5
+# computed EXACTLY by Kummer theory (wslib.kummer_galois_group + GAP IdGroup);
+# PARI galoisinit cannot handle these closures.  Local conditions: the A4
+# quartic must be totally real, and for [192,199] its Frobenius at 5 must
+# not have order 2 (a double transposition), which forces [192,190].
+30T2400|disc|[16384000000,0,-311296000000,0,1370585600000,0,-1213286400000,0,378531370000,0,-39197245000,0,-979942000,0,274055750,0,-1419575,0,-407350,0,-1555,0,130,0,1]|PARI-Kummer-over-A4(x^4-x^3-10x^2+3x+20)(sqrt5)|residual witness for G/O5(G) = [192,199] (exact, Kummer); Gal(K~/Q(sqrt5)) = [96,3]; expect b_witness = b_T = 3
+30T2467|disc|[16384000000,0,-311296000000,0,1370585600000,0,-1213286400000,0,378531370000,0,-39197245000,0,-979942000,0,274055750,0,-1419575,0,-407350,0,-1555,0,130,0,1]|PARI-Kummer-over-A4(x^4-x^3-10x^2+3x+20)(sqrt5)|residual witness for G/O5(G) = [192,199] (exact, Kummer; same H as 30T2400); Gal(K~/Q(sqrt5)) = [96,3]; expect b_witness = b_T = 3
+30T2418|disc|[9765625,0,52734375,0,85546875,0,46937500,0,-1975625,0,-8442500,0,-1721875,0,153875,0,58100,0,350,0,-520,0,-10,0,1]|PARI-Kummer-over-A4(x^4-x^3-7x^2+2x+9)(sqrt5)|residual witness for G/O5(G) = [192,190] (exact, Kummer); Gal(K~/Q(sqrt5)) = [96,3]; expect b_witness = b_T = 3
+30T2778|disc|[62183736418597237890625,0,-12213570357563412187500,0,1054806151711395462500,0,-52246728733806028125,0,1614485591686700000,0,-31766048192018125,0,398555607580625,0,-3353379766000,0,22169837825,0,-113089400,0,400980,0,-815,0,1]|PARI-Kummer-over-A4(x^4-x^3-7x^2+2x+9)(sqrt5,sqrt-3)|residual witness for G/O5(G) = [384,5765] = 24T908 (exact, Kummer); Gal(K~/Q(sqrt5)) = [192,197]; expect b_witness = b_T = 3
+30T2843|disc|[62183736418597237890625,0,-12213570357563412187500,0,1054806151711395462500,0,-52246728733806028125,0,1614485591686700000,0,-31766048192018125,0,398555607580625,0,-3353379766000,0,22169837825,0,-113089400,0,400980,0,-815,0,1]|PARI-Kummer-over-A4(x^4-x^3-7x^2+2x+9)(sqrt5,sqrt-3)|residual witness for G/O5(G) = [384,5765] = 24T908 (exact, Kummer; same H as 30T2778); Gal(K~/Q(sqrt5)) = [192,197]; expect b_witness = b_T = 3
+30T2848|disc|[15625,0,-187500,0,337500,0,-100000,0,-311250,0,431250,0,-263875,0,86250,0,-12450,0,-800,0,540,0,-60,0,1]|PARI-Kummer-over-A4(x^4+8x+12)(sqrt5,sqrt-1)|residual witness for G/O5(G) = [384,5776] = 24T898 (exact, Kummer); Gal(K~/Q(sqrt5)) = [192,194]; expect b_witness = b_T = 3
+#
+# Degree 30, disc ordering: the order-768 and order-1536 leaves of the O_5
+# family (Oct 2026).  H = G/O_5 acts on 24 points with 2-blocks, block kernel
+# C2^5 or C2^6 and block quotient C2 x S4, C2^2 x A4, S4 or C2 x A4.  Same
+# method as above (search_kummer_fixed_field.py --exact-kummer); IdGroup is not
+# available for orders 768/1536, so H0 is named by its signature position among
+# the index-2 subgroups of TransitiveGroup(24,k) (see wslib.gap_identify and
+# the README).  The base fields were chosen with
+# gap/block_local_conditions.g (real place, Frobenius at 5, tame primes).
+30T3045|disc|[231804431265625,0,231804431265625,0,46360886253125,0,-5579247056250,0,-2045723920625,0,-106271372500,0,6988332375,0,715580875,0,12180100,0,-366450,0,-10470,0,0,0,1]|PARI-Kummer-over-A4(x^4-x^3-10x^2+3x+20)(sqrt5)|residual witness for G/O5(G) = 24T1585 (order 768) (exact, Kummer); Gal(K~/Q(sqrt5)) = [384,5863]; expect b_witness = b_T = 4
+30T3068|disc|[14430015625,0,23994968750,0,-6768334375,0,-10126800000,0,1684898125,0,911046250,0,-76546125,0,-23649750,0,180550,0,200200,0,10355,0,185,0,1]|PARI-Kummer-over-A4(x^4-x^3-10x^2+3x+20)(sqrt5)|residual witness for G/O5(G) = 24T1575 (order 768) (exact, Kummer); Gal(K~/Q(sqrt5)) = [384,5863]; expect b_witness = b_T = 4
+30T3087|disc|[14430015625,0,23994968750,0,-6768334375,0,-10126800000,0,1684898125,0,911046250,0,-76546125,0,-23649750,0,180550,0,200200,0,10355,0,185,0,1]|PARI-Kummer-over-A4(x^4-x^3-10x^2+3x+20)(sqrt5)|residual witness for G/O5(G) = 24T1575 (order 768) (exact, Kummer; same (H, H0) as 30T3068); Gal(K~/Q(sqrt5)) = [384,5863]; expect b_witness = b_T = 4
+30T3142|disc|[1305015625,0,9396112500,0,-7673491875,0,-4112181000,0,1438035100,0,575803600,0,-16179665,0,-16374740,0,-749666,0,81532,0,6103,0,136,0,1]|PARI-Kummer-over-S4(x^4-14x^2-20x-5)|residual witness for G/O5(G) = 24T1594 (order 768) (exact, Kummer); Gal(K~/Q(sqrt5)) = [384,5863] (sqrt 5 = sqrt disc of the quartic); expect b_witness = b_T = 4
+30T3149|disc|[1305015625,0,9396112500,0,-7673491875,0,-4112181000,0,1438035100,0,575803600,0,-16179665,0,-16374740,0,-749666,0,81532,0,6103,0,136,0,1]|PARI-Kummer-over-S4(x^4-14x^2-20x-5)|residual witness for G/O5(G) = 24T1594 (order 768) (exact, Kummer; same (H, H0) as 30T3142); Gal(K~/Q(sqrt5)) = [384,5863] (sqrt 5 = sqrt disc of the quartic); expect b_witness = b_T = 4
+30T3176|disc|[1305015625,0,9396112500,0,-7673491875,0,-4112181000,0,1438035100,0,575803600,0,-16179665,0,-16374740,0,-749666,0,81532,0,6103,0,136,0,1]|PARI-Kummer-over-S4(x^4-14x^2-20x-5)|residual witness for G/O5(G) = 24T1594 (order 768) (exact, Kummer; same (H, H0) as 30T3142); Gal(K~/Q(sqrt5)) = [384,5863] (sqrt 5 = sqrt disc of the quartic); expect b_witness = b_T = 4
+30T3440|disc|[-3138384525318864,-25760798054965200,2059724609226344,300527035511423008,479033490793518467,158236642292274689,-166712099305898613,-178218097111911325,-74779894065872794,-16716081254654762,-1863087922064281,-49416229605041,-3138275504957,-3149098460589,17516998529,87925959682,1081241021,-617320645,50827042,2743916,-407788,-1238,294,-5,1]|PARI-Kummer-over-S4(x^4-x^3-5x^2+5x+1)(sqrt5)|residual witness for G/O5(G) = 24T3187 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768) [positions 1 and 3 are swapped by Aut(24T3187)]; expect b_witness = b_T = 4
+30T3588|disc|[-3138384525318864,-25760798054965200,2059724609226344,300527035511423008,479033490793518467,158236642292274689,-166712099305898613,-178218097111911325,-74779894065872794,-16716081254654762,-1863087922064281,-49416229605041,-3138275504957,-3149098460589,17516998529,87925959682,1081241021,-617320645,50827042,2743916,-407788,-1238,294,-5,1]|PARI-Kummer-over-S4(x^4-x^3-5x^2+5x+1)(sqrt5)|residual witness for G/O5(G) = 24T3187 (order 1536) (exact, Kummer; same (H, H0) as 30T3440); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768) [positions 1 and 3 are swapped by Aut(24T3187)]; expect b_witness = b_T = 4
+30T3442|disc|[516758636442807485269177081,3719158099170266123432412,-66058059873930490705379706,-3901361455782607471900712,919368349566503205397101,176279841146673327378432,116131761195088411427114,5892823763045817613668,-1219634462132922488814,32484347134219569172,-49695104231914306386,-1737484908968158272,373255743546150661,-54963481694741328,10326313863092694,-197299719277732,12551901180786,1179674041932,-141669303886,-1308201072,136158381,243512,-24306,-12,1]|PARI-Kummer-over-A4(x^4-x^3-7x^2+2x+9)(sqrt5,sqrt29)|residual witness for G/O5(G) = 24T3224 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3459|disc|[11625713106208429331,7191543768690700238,771240842246843966,-419662343878565593,-172752563252693972,-12844090531685087,719077255739676,-208552131014114,830820642443684,81740649712992,-46511205847819,483204713711,507849464855,-143035703387,20472200284,2869171484,-517517241,-10724742,1923894,-174979,41823,1651,-411,-4,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3168 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3501|disc|[11625713106208429331,7191543768690700238,771240842246843966,-419662343878565593,-172752563252693972,-12844090531685087,719077255739676,-208552131014114,830820642443684,81740649712992,-46511205847819,483204713711,507849464855,-143035703387,20472200284,2869171484,-517517241,-10724742,1923894,-174979,41823,1651,-411,-4,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3168 (order 1536) (exact, Kummer; same (H, H0) as 30T3459); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3632|disc|[11625713106208429331,7191543768690700238,771240842246843966,-419662343878565593,-172752563252693972,-12844090531685087,719077255739676,-208552131014114,830820642443684,81740649712992,-46511205847819,483204713711,507849464855,-143035703387,20472200284,2869171484,-517517241,-10724742,1923894,-174979,41823,1651,-411,-4,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3168 (order 1536) (exact, Kummer; same (H, H0) as 30T3459); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3463|disc|[542158953494295794997131,1492834900864071058052396,-708384563440871302734276,-129470611468203318933940,76982652995670919747241,2813307622587752944456,-3333858223003195817810,57295308067102178452,71895321063791514267,-3499753578772894368,-795585632657500032,61649115979820416,3749756544813869,-527874907474868,6154454908154,2289862710852,-151263236751,-4151221480,651000884,-1366432,-1034785,13436,10,-12,1]|PARI-Kummer-over-A4(x^4-x^3-7x^2+2x+9)(sqrt5)|residual witness for G/O5(G) = 24T2990 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3482|disc|[1265625,0,10546875,0,-24609375,0,-30618750,0,31345000,0,26387500,0,-8341375,0,-6866500,0,-1175225,0,-69850,0,-955,0,40,0,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3147 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3565|disc|[1265625,0,10546875,0,-24609375,0,-30618750,0,31345000,0,26387500,0,-8341375,0,-6866500,0,-1175225,0,-69850,0,-955,0,40,0,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3147 (order 1536) (exact, Kummer; same (H, H0) as 30T3482); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3641|disc|[1265625,0,10546875,0,-24609375,0,-30618750,0,31345000,0,26387500,0,-8341375,0,-6866500,0,-1175225,0,-69850,0,-955,0,40,0,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3147 (order 1536) (exact, Kummer; same (H, H0) as 30T3482); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3647|disc|[1265625,0,10546875,0,-24609375,0,-30618750,0,31345000,0,26387500,0,-8341375,0,-6866500,0,-1175225,0,-69850,0,-955,0,40,0,1]|PARI-Kummer-over-S4(x^4-x^3-4x^2+x+2)(sqrt5)|residual witness for G/O5(G) = 24T3147 (order 1536) (exact, Kummer; same (H, H0) as 30T3482); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768); expect b_witness = b_T = 4
+30T3539|disc|[9144140625,0,29261250000,0,35430496875,0,20884500000,0,6208582750,0,770448500,0,-22676005,0,-13146560,0,-519104,0,50980,0,1433,0,-100,0,1]|PARI-Kummer-over-S4(x^4-14x^2-20x-5)|residual witness for G/O5(G) = 24T2999 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768) (sqrt 5 = sqrt disc of the quartic); expect b_witness = b_T = 4
+30T3561|disc|[973547969495898755025007068501000000,37255814306435548307039466838275000,961282045949105279636431616221875,361723349861224632985999544498250,-34815898231556943098425292752725,-26043280464003187819861907100,40705933427063371299593022120,-4975052338975872986930976270,121880245583639228410347214,7861322005723752346533606,-211311342381256839961766,1373827720894409499772,-16943447858546313701,-8883268788739998094,139908013375857221,3690060366855052,37804804656030,1803135802558,-137896604456,-1555035802,73054294,339020,-14781,-22,1]|PARI-Kummer-over-S4(x^4-x^3-10x^2+10x+7)(sqrt29)|residual witness for G/O5(G) = 24T3118 (order 1536) (exact, Kummer); Gal(K~/Q(sqrt5)) = H0 = index-2 subgroup at signature position 1 (order 768) (sqrt 5 = sqrt disc of the quartic); expect b_witness = b_T = 4
+#
+# Degree 30, disc ordering: the A5/S5/A6/S6 leaves of the O_5 family (Oct 2026).
+# H = G/O_5 is an extension of A5, S5, A6 or S6 by (C4 x C2^4) or C2^5.  The
+# closures are far too big for galoisinit, so the witnesses are built so that
+# the group is known exactly: L = K6(sqrt5)(sqrt(d mu)) with K6 a sextic with
+# group A5/S5/A6/S6, d in K6 with a prescribed norm class and mu = (5+sqrt5)/2
+# (Q(sqrt5, sqrt mu) cyclic quartic), so L lies in a compositum whose group is a
+# fibre product (gap/twisted_fiber_groups.g lists which norm class gives which
+# 24Tk); 30T4059 is the degree-12 field K6(sqrt d).  Scripts:
+# search_twisted_kummer.py and search_norm_kummer.py.
+30T4059|disc|[-7088384,13301856,-11386832,6363536,-2463912,541456,23152,-42708,7536,-872,89,-2,1]|PARI-K6(sqrt d), K6 = x^6-x^5-10x^4+32x^3-41x^2-140x+380 (S5 = 6T14, disc in 5Q^2), N(d) in 5Q^2|residual witness for G/O5(G) = 12T256 = C2^5 . S5 (non-split: N(d) in disc Q^2); unique index-2 subgroup fixes sqrt5 = sqrt disc; expect b_witness = b_T = 3
+30T4064|disc|[371378110464000000,0,266928016896000000,0,76669270070400000,0,12135910881600000,0,1212539859360000,0,80786933280000,0,3608609472000,0,108188964000,0,2159589600,0,26758200,0,190440,0,690,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-3x^5+9x^4-13x^3+18x^2+57x-15 (A5), N(d) in Q^2|residual witness for G/O5(G) = 24T7243 (order 3840; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); H0 = (C2^5):A5, the unique index-2 subgroup; replaces a degenerate first witness (Gal of order 240: d was in Q* eta K6*^2); expect b_witness = b_T = 3
+30T4065|disc|[32625390625,0,-52200625000,0,12789153125,0,-368475000,0,693961250,0,294780000,0,21711125,0,1445000,0,130050,0,-13600,0,-1275,0,0,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-2x^5+3x^4-4x^2+4x-3 (A5), N(d) in 5Q^2|residual witness for G/O5(G) = 24T7242 (order 3840; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); H0 = (C2^5):A5, the unique index-2 subgroup; expect b_witness = b_T = 3
+30T4336|disc|[1985073236790657191361,2023517445649830556272,280805362986501523998,-390370010132744629416,-164735572541927694515,1802012726727941228,12876570636853836780,1907235469014360856,-306996696600962649,-94248541516444340,377644277790592,2060158264510192,109898641430306,-24877109141740,-2294221811840,174604049868,23545722576,-680373820,-142578400,1113920,522147,836,-1084,-4,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-x^5-10x^4+30x^3-31x^2+7x+9 (S5), N(d) in Q^2|residual witness for G/O5(G) = 24T9662 (order 7680; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4337|disc|[50063831838732006356788224000000,0,-36852542881288838012635776000000,0,5327795137415607404239132800000,0,23866934409134235821174400000,0,45621847970028278290080000,0,16273618631174072160000,0,-59710459948168896000,0,-98569413546156000,0,-57908280013200,0,-3658500000,0,13563900,0,6270,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-3x^5-96x^4-262x^3+2305x^2+3497x+49662 (S5), N(d) in 46229Q^2|residual witness for G/O5(G) = 24T9665 (order 7680; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4338|disc|[37681572809573974425600000000,0,19215857615623024458240000000,0,1633987547305963261315200000,0,-53755141534125313363200000,0,568481968416286872000000,0,-1575894403022857920000,0,-2095897587709248000,0,9562838695380000,0,28027750118400,0,34212520800,0,20435400,0,6600,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-3x^5-96x^4-262x^3+2305x^2+3497x+49662 (S5), N(d) in 231145Q^2|residual witness for G/O5(G) = 24T9659 (order 7680; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4340|disc|[23389384062970273745041,43366128480593210412,-3371855039123866616826,-46511364557440343912,205197724697025824301,3258295199475331152,-7512398659686654286,-116505555428610972,194111064532117386,3522564653263972,-3686852948563746,-77507959735872,53722344169381,1395196282272,-596711457906,-19268655652,4881406986,180400572,-29580286,-1146672,134541,4712,-426,-12,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-x^5-10x^4+30x^3-31x^2+7x+9 (S5), N(d) in 5Q^2|residual witness for G/O5(G) = 24T9656 (order 7680; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4645|disc|[765912902060250000,0,218832257731500000,0,30219692734350000,0,2679578666100000,0,167257063417500,0,7737704415000,0,274712350500,0,7477596000,0,154493325,0,2390850,0,26775,0,210,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-3x^5+5x^4-8x^2+4x+4 (A6), N(d) in Q^2|residual witness for G/O5(G) = 24T12614 (order 23040; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); H0 = (C2^5):A6, the unique index-2 subgroup; expect b_witness = b_T = 3
+30T4647|disc|[65864876832000,6224101668000,20266682642700,-969039075060,-432596377844,320983256520,789841812,-23104563212,18212518724,-8035559720,-1670894518,194940378,-80947102,-50331436,2476378,2777318,1040912,-61566,4225,16955,2681,-204,-1,-5,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-x^5+3x^4+4x^3+3x^2-5x+1 (A6), N(d) in 5Q^2|residual witness for G/O5(G) = 24T12613 (order 23040; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); H0 = (C2^5):A6, the unique index-2 subgroup; expect b_witness = b_T = 3
+30T4649|disc|[442047097145750625,0,-158920945919763750,0,-4311025846211250,0,1200229806694500,0,135503060986125,0,4840233079950,0,-1495426860,0,-4430120850,0,-120186261,0,-1063530,0,8361,0,210,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-x^4-3x^3+x+3 (S6), N(d) in 5Q^2|residual witness for G/O5(G) = 24T12615 (order 23040; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); H0 = the unique index-2 subgroup; expect b_witness = b_T = 3
+30T4651|disc|[11051177428643765625,0,2835118816772484375,0,261185964720721875,0,16753132920993750,0,805867729666875,0,27718916900625,0,863299204875,0,17932822875,0,314164575,0,4004775,0,38340,0,315,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6-x^4-3x^3+x+3 (S6), N(d) in Q^2|residual witness for G/O5(G) = 24T12616 (order 23040; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); H0 = the unique index-2 subgroup; expect b_witness = b_T = 3
+30T4833|disc|[25639257430109897289419299861194281041,399843390000228531105772348221387510,-252081676013346169450897177062456435,-2992715305755122455109640387695498,1153381740302028925168362541051620,10383760465555549768101341282636,-3278259150063112668601239493697,-22764713982775184429332174380,6261392650341601626273946674,33658672306217375877654304,-8307941704402714142087634,-34093959056498862542550,7829266794629752369495,24055402518360384966,-5275848549053099590,-11812978149596580,2503145829254736,3895886661150,-806437207539,-804555084,165549745,90618,-19329,-4,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6+x-1 (S6), N(d) in 5Q^2|residual witness for G/O5(G) = 24T14617 (order 46080; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4836|disc|[1027611035025545704940459147813765625,0,18213685339872772617246174003890625,0,135715298813171575536866244328125,0,566100194537732167610683481250,0,1480003750948969397790225000,0,2564799225547134154815000,0,3030402142533686887125,0,2466499793982444000,0,1375820221179375,0,513807499800,0,122118705,0,16650,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6+x-1 (S6), N(d) in Q^2|residual witness for G/O5(G) = 24T14623 (order 46080; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4837|disc|[206538102425426645790903303741307891,2968741565882048221296574334555190,-3899329555895613335078564173247520,-32703700254290432746248201849158,28969328538086850966116379598980,149006558578123380484591646096,-119651881869887135691859139327,-404151698483380572760219710,317623174010993008747952169,763691720181252037261564,-579875088231592867332159,-1057506476408098363080,749919784475725034410,1075903435517936976,-693931350546878110,-801828110835330,458210423684211,435409076250,-211891960824,-164707464,65363215,38178,-12054,-4,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6+x-1 (S6), N(d) in 248905Q^2|residual witness for G/O5(G) = 24T14620 (order 46080; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+30T4838|disc|[8356044366043004641757744538140625,0,141614593857461312202706865578125,0,1169801166208976933093474934375,0,6108780603863575270851412500,0,22039551375228208647360000,0,56652929796360198768750,0,105389733014269815375,0,142752978848115000,0,139281563728125,0,94344415200,0,41139675,0,10050,0,1]|PARI-K6(sqrt5)(sqrt(d*(5+sqrt5)/2)), K6 = x^6+x-1 (S6), N(d) in 49781Q^2|residual witness for G/O5(G) = 24T14626 (order 46080; group exact by the fibre-product argument of gap/twisted_fiber_groups.g); Gal(L/Q(sqrt5)) = index-2 subgroup at signature position 1; expect b_witness = b_T = 3
+#
+# Degree 30, disc ordering: the order-3072 leaves 30T3908 and 30T3953 of the O_5
+# family (Oct 2026).  H = G/O_5 acts on 24 points with 2-blocks, block kernel
+# C2^5 and block quotient C2^2 x S4 = 12T48; P = (S4 closure of
+# x^4-x^3-5x^2+5x+1)(sqrt5, sqrt29), K12 a fixed field of an order-8 subgroup.
+# H0 = the index-2 subgroup at signature position 2, which is the only one
+# containing the block stabilizer: sqrt5 must lie in K12 (--contains-sqrt 5).
+# Group by cycle-type statistics (no twins of 24T5741 / 5733 among the order-3072
+# groups, margin > 300 at 3000 primes) with the rank-5 Kummer condition fixing the
+# order; H0 then follows from sqrt5 in K12.  Not checked exactly (P has degree 96).
+30T3908|disc|[3448346465570564006952447760683761664000000,0,-14635607230158239299007563417829376000000,0,10264429450988973072301871807078400000,0,17813709291288348535135054233600000,0,-10370005308937731536677946880000,0,-10312772867386136385177600000,0,956168000646215425344000,0,2384571888330229296000,0,725556700938308400,0,94227713737800,0,5585310245,0,135575,0,1]|PARI-Kummer-over-S4(x^4-x^3-5x^2+5x+1)(sqrt5,sqrt29)|residual witness for G/O5(G) = 24T5741 (order 3072; statistical, no twins); sqrt5 in K12 so Gal(K~/Q(sqrt5)) = index-2 subgroup at signature position 2; expect b_witness = b_T = 4
+30T3953|disc|[21396738559320853931074343245415424000000,0,1096861564782491341374985706865792000000,0,12272664753713667018252576677904000000,0,10349062468304079844336593470400000,0,-107800369607507341665470460480000,0,-95032850504773133640782160000,0,103482412025749057336824000,0,61406038729088378832000,0,6418274061110388400,0,-20091725969400,0,-7460498040,0,-11670,0,1]|PARI-Kummer-over-S4(x^4-x^3-5x^2+5x+1)(sqrt5,sqrt29)|residual witness for G/O5(G) = 24T5733 (order 3072; statistical, no twins); sqrt5 in K12 so Gal(K~/Q(sqrt5)) = index-2 subgroup at signature position 2; expect b_witness = b_T = 4
+#
+# Degree 32 and 35, disc ordering (Oct 2026).  For these, peeling the
+# complemented nilpotent normal subgroups inside [G,G] leaves a small H, and
+# the witnesses are composita of a field with group (almost) simple with the
+# cyclotomic field: no search needed.
+# 32T2801199/2801200/2801232 (C2^16.C3^7.A8.S3, .D6): d = 6, F = Q(sqrt-3);
+# O_2 = C2^16 and then C3^8 are complemented in [G,G], H = S8, C2 x A8, C2 x S8.
+32T2801199|disc|[-1,-4,-2,-4,0,-4,3,-2,1]|PARI-random-search (S8 octic, disc in -3 Q^2)|residual witness for G/M = S8 (M = C2^16.C3^8 complemented in [G,G]); Gal(K~/Q(sqrt-3)) = A8; expect b_witness = b_T = 3
+32T2801200|disc|[9,0,-12,-12,10,20,-4,-34,-7,0,28,10,6,-8,4,-2,1]|PARI compositum Q(sqrt-3) x (A8 octic x^8-2x^7+4x^5+2x^4+2x^3+4x^2+3)|residual witness for G/M = C2 x A8; Gal(K~/Q(sqrt-3)) = A8; expect b_witness = b_T = 3
+32T2801232|disc|[9,-12,25,-6,18,-7,28,-28,24,-27,-3,-3,13,0,-3,-1,1]|PARI compositum Q(sqrt-3) x (S8 octic x^8-x^7+4x^6-2x^5+x^4+3x^3-3x^2-4x+3)|residual witness for G/M = C2 x S8; Gal(K~/Q(sqrt-3)) = an S8 (the verifier tries the automorphisms of C2 x S8 swapping its two S8s); expect b_witness = b_T = 3
+# 35T248 (5^7:(4 x (2^3.PSL(3,2)))): d = 5, F = Q(zeta5); O_5 = C5^7 complemented,
+# H = C4 x E with E = 2^3.L3(2) (non-split, 14T33, perfect), H0 = E.  Witness:
+# Q(zeta5) x (LMFDB 14.2.4156382630830772224.3, Galois group 14T33), degree 56.
+35T248|disc|[4096,-4096,0,-55296,2048,319488,501760,722432,-3428864,-11293184,42123520,-34748160,191779584,-350737152,106074176,402079680,-482737408,172114880,63094016,-107933024,162133008,-195477144,93107176,89062584,-163051700,72472844,50981004,-80777570,26516283,23179849,-22601540,317122,9132756,-3567867,-1796393,883388,1010211,-547751,-592137,590105,36580,-283895,103959,61713,-56744,-871,17607,-7021,-751,1220,111,-225,16,24,-4,-3,1]|PARI compositum Q(zeta5) x LMFDB-14.2.4156382630830772224.3 (14T33)|residual witness for G/O5(G) = C4 x 2^3.L3(2) = 28T304; Gal(K~/Q(zeta5)) = 2^3.L3(2); expect b_witness = b_T = 2

@@ -69,6 +69,34 @@ pi := q;
 cands := AdmissibleComplementedCandidates(G, Kernel(pi));
 Check("F21 x C3: largest candidate has order", #cands[1], 21, ~failures);
 
+// Search bookkeeping: hitting the depth limit is now recorded explicitly,
+// while the ordinary search proves this tower fully split.  The dummy C/f/phi
+// fields are unused by SplitTowerRaw; they only complete the EmbeddingProb
+// record.
+idQ := IdentityHomomorphism(Q);
+ebp := rec< EmbeddingProb |
+    B := Q, G := G, C := Q, f := idQ, pi := pi, phi := idQ, d := 1
+>;
+R0 := SplitTowerRaw(ebp : Depth := 0);
+Check("split tower: depth-0 search is incomplete",
+      SplitTowerSearchComplete(R0), false, ~failures);
+R := SplitTowerRaw(ebp);
+Check("split tower: F21 x C3 reaches trivial kernel", R[1], true, ~failures);
+Check("split tower: successful search is complete",
+      SplitTowerSearchComplete(R), true, ~failures);
+
+// Depth-aware memo regression: recording the same cumulative kernel with less
+// remaining depth must not overwrite a stronger earlier visit, while a later
+// visit with MORE remaining depth must update the memo.
+triv := sub< G | Id(G) >;
+seen := [* *];
+seen := TowerRecordDepth(seen, triv, 2);
+Check("tower memo: first depth recorded", TowerSeenDepth(seen, triv), 2, ~failures);
+seen := TowerRecordDepth(seen, triv, 1);
+Check("tower memo: smaller depth does not overwrite", TowerSeenDepth(seen, triv), 2, ~failures);
+seen := TowerRecordDepth(seen, triv, 5);
+Check("tower memo: larger depth does overwrite", TowerSeenDepth(seen, triv), 5, ~failures);
+
 printf "test_layer_allowed: %o failures\n", failures;
 assert failures eq 0;
 print "test_layer_allowed: PASS";
