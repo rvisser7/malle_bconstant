@@ -33,7 +33,10 @@ SMALL_GROUP_LABEL = re.compile(r"([1-9][0-9]*)\.([1-9][0-9]*)")
 
 def fetch_lmfdb_labels(min_order):
     """Labels n.i of the groups in db.gps_groups of order >= min_order."""
-    from lmfdb import db                       # lazy: only needed for a real run
+
+    # Use "from lmf" if using lmfdb-lite, otherwise "from lmfdb" if using full lmfdb
+    from lmf import db                       # lazy: only needed for a real run
+
     # labels such as 2016.a are dropped afterwards, by small_group_labels
     return db.gps_groups.search({"order": {"$gte": min_order}}, projection="label")
 
