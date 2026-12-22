@@ -138,6 +138,24 @@ end function;
 
 WildProPFindCyclotomicElementByCRT := function(C, f, n1, a1, n2, a2)
 
+    // Direct CRT + discrete log first (n1 * n2 = d and gcd(n1, n2) = 1 at
+    // every call site); the scan over C below is only a fallback, since #C
+    // can be far too large to enumerate in the prp ordering.
+    d := Modulus(Codomain(f));
+    if n1 * n2 eq d and Gcd(n1, n2) eq 1 then
+        if n2 eq 1 then a := a1 mod n1;
+        elif n1 eq 1 then a := a2 mod n2;
+        else a := CRT([a1 mod n1, a2 mod n2], [n1, n2]);
+        end if;
+        x := Integers(d)!a;
+        try
+            c := x @@ f;
+            if f(c) eq x then return c; end if;
+        catch err
+            ;
+        end try;
+    end if;
+
     for c in C do
 
         a := WildProPUnitInteger(c, f);

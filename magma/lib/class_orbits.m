@@ -232,40 +232,43 @@ MakeClassFormulaData := function(G, C, f, keepfn : UsePC := true)
         Append(~genperm, row);
     end for;
 
-    // Cayley table of C on its generators, by position in Celts, so that the
-    // image of a class under EVERY element of C is one BFS of integer lookups.
-    Celts := [ c : c in C ];
-    nC := #Celts;
-    idpos := Index(Celts, Id(C));
-    mult := [ [ Index(Celts, Celts[m] + C.j) : j in [1..ngC] ] : m in [1..nC] ];
-    order := [ idpos ];                  // BFS order over C from the identity
-    parent := [ <0, 0> : m in [1..nC] ]; // <predecessor, generator>
-    seenC := [ false : m in [1..nC] ]; seenC[idpos] := true;
-    idx := 1;
-    while idx le #order do
-        m := order[idx]; idx +:= 1;
-        for j := 1 to ngC do
-            m2 := mult[m][j];
-            if not seenC[m2] then
-                seenC[m2] := true; parent[m2] := <m, j>; Append(~order, m2);
-            end if;
-        end for;
-    end while;
-
-    // Stabilisers.  C is abelian, so every class in one orbit has the same
-    // stabiliser: compute it once per orbit.
+    // Stabilisers, WITHOUT enumerating C (#C = phi(d) is far too large to
+    // list in the prp ordering: 875,888,640 for S24 and ~1.3 * 10^21 for
+    // S43; the previous version also built a #C x Ngens(C) Cayley table by
+    // Index lookups, quadratic in #C).
+    //
+    // Breadth-first search over the C-orbit of each kept class, using only
+    // the generator permutations, with a transporter t_i in C from the base
+    // class to class i.  For every edge i -(C.j)-> i2, the element
+    // t_i + C.j - t_i2 fixes the base class, and by Schreier's lemma these
+    // elements generate its stabiliser.  C is abelian, so every class in the
+    // orbit has that same stabiliser.  (Independent review, Option A.)
     stabOf := [* *];
     for k := 1 to K do Append(~stabOf, false); end for;
     for k := 1 to K do
         if Type(stabOf[k]) ne BoolElt then continue; end if;
-        img := [ 0 : m in [1..nC] ];
-        img[idpos] := k;
-        for t := 2 to #order do
-            m := order[t];
-            img[m] := genperm[parent[m][2]][img[parent[m][1]]];
-        end for;
-        S := sub< C | [ C | Celts[m] : m in [1..nC] | img[m] eq k ] >;
-        for m := 1 to nC do stabOf[img[m]] := S; end for;
+        trans := [* *];                      // trans[i] defined on the orbit
+        for i := 1 to K do Append(~trans, false); end for;
+        trans[k] := Id(C);
+        orbit := [ k ];
+        schreier := [ C | ];
+        idx := 1;
+        while idx le #orbit do
+            i := orbit[idx]; idx +:= 1;
+            for j := 1 to ngC do
+                i2 := genperm[j][i];
+                t := trans[i] + C.j;
+                if Type(trans[i2]) eq BoolElt then
+                    trans[i2] := t;
+                    Append(~orbit, i2);
+                else
+                    s := t - trans[i2];
+                    if s ne Id(C) then Append(~schreier, s); end if;
+                end if;
+            end for;
+        end while;
+        S := sub< C | schreier >;
+        for i in orbit do stabOf[i] := S; end for;
     end for;
 
     data := [* *];

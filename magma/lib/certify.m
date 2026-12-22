@@ -73,15 +73,14 @@ CertificateChain := [*
 //   X M = G1.  If (X, pi1|X, phi) is properly solvable, so is
 //   (G1, pi1, phi).
 //
-//   Proof.  Let M~ be the relatively free group of class c(M) and exponent
-//   exp(M) on generators indexed by X x Y, Y a generating set of M; it is
-//   finite and nilpotent, X permutes its generators, and (x, y) -> x y x^-1
-//   extends to an X-equivariant surjection f : M~ ->> M.  Then
-//   (m, x) -> f(m) x is a surjection Theta : M~ : X ->> G1, since X M = G1,
-//   and pi1 . Theta kills M~.  A proper solution psi : G_Q ->> X lifts
-//   through the SPLIT layer with NILPOTENT kernel M~ to a proper
-//   psi~ : G_Q ->> M~ : X [NSW08 (9.6.10)], and Theta . psi~ is a proper
-//   solution for G1.  []
+//   Proof.  Let X act on M by conjugation inside G1.  Then
+//   Theta : M : X ->> G1, (m, x) -> m x, is a homomorphism, onto since
+//   X M = G1, and pi1 . Theta kills M (M <= N1).  A proper solution
+//   psi : G_Q ->> X lifts through the SPLIT layer with NILPOTENT kernel M
+//   to a proper psi~ : G_Q ->> M : X [NSW08 (9.6.10)], and Theta . psi~ is
+//   a proper solution for G1.  []  (This replaces an earlier argument via a
+//   relatively free nilpotent group, which is not needed; independent
+//   review, 22 Dec 2026.)
 //
 // M ranges over nilpotent normal subgroups inside N1, all of which lie in
 // F = Fit(N1) (characteristic in N1, so normal in G1); "X F = G1" is the

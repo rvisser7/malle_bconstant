@@ -68,6 +68,17 @@ ok, why := StructuralResidualIsProperlySolvable(ebp);
 printf "  S5 wr C2 certificate: %o (%o)\n", ok, why;
 assert ok;
 
+// S3 wr C2: T = S3 is solvable and non-abelian, and not in the regular
+// table.  Shape (3) used to decline it; by the Fitting-supplement induction
+// (structural.m header) it is properly solvable over every quadratic field.
+G3 := WreathProduct(Sym(3), CyclicGroup(2));
+K3 := BaseGroupOfWreath(G3, 3);
+Q3, pi3 := quo< G3 | K3 >;
+ebp3 := rec< EmbeddingProb | G := G3, B := Q3, pi := pi3 >;
+ok3, why3 := StructuralResidualIsProperlySolvable(ebp3);
+printf "  S3 wr C2 certificate: %o (%o)\n", ok3, why3;
+assert ok3;
+
 // Negative control: one of the OTHER index-2 normal subgroups is not
 // T x T^g, and shape (3) must decline it rather than find a spurious T.
 for R in NormalSubgroups(G) do

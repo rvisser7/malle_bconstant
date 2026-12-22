@@ -34,9 +34,10 @@
 // (3) INDUCED / WREATH  G_r = T wr B with K = T^#B the base group; Wang's
 //     Lemma 3.8 argument.  Implemented for #B = 2 only.
 //
-// DELIBERATE OMISSION.  Solvable K is accepted in shape (1) but NOT in
-// shapes (2) or (3) with a non-direct action, because there one needs a
-// B-EQUIVARIANT realisation and Shafarevich does not supply that.  That gap
+// DELIBERATE OMISSION.  Solvable K is accepted in shape (1), and solvable T
+// in shape (3) by the argument below, but NOT for a general split residual
+// with a non-direct action: there one needs a B-EQUIVARIANT realisation,
+// and neither Shafarevich nor the wreath argument supplies that.  That gap
 // is real; do not paper over it by testing IsSolvable at the top.
 //
 // FIXED: shape (3) used to call KnownRegularOverQ(T), which accepts ANY
@@ -45,10 +46,21 @@
 // linearly disjoint over F.  For ABELIAN T that is class field theory (ramify
 // at a prime of F split over Q but not at its conjugate; this is the
 // situation of Wang's Lemma 3.8).  For T regular over Q(t) it is Hilbert
-// irreducibility over F.  For general solvable T it may well be true, via
-// Shafarevich with local conditions, but nothing here cites it, so shape (3)
-// now accepts only those two cases.  This can only LOWER a certified lower
-// bound, never produce a false one; diagnose before republishing.
+// irreducibility over F.
+//
+// SOLVABLE T (new).  T wr B is properly realisable over any prescribed
+// B-extension F/Q when T is solvable.  Induction on #T, T = 1 being F
+// itself.  Let M = Fit(T) (nilpotent, and not inside Frattini(T) since T is
+// solvable), so M has a proper supplement X < T with M X = T.  Realise
+// X wr B over F by induction, then solve the SPLIT problem with NILPOTENT
+// kernel M^B : (X wr B) ->> X wr B properly [NSW08 (9.6.10); Fehm-Legrand,
+// Thm 1.2 and Sect. 3.1].  Coordinatewise multiplication
+// M^B : (X wr B) ->> T wr B, (m, y) -> m y, is a surjective homomorphism
+// (X wr B acts on M^B by conjugation inside T wr B), even if M meet X is
+// not trivial, and it is compatible with the maps to B.  Its composite with
+// the proper solution is a proper solution for T wr B.  (Independent
+// review, 22 Dec 2026, Sect. 07.3.)  This holds for any B; shape (3) is
+// still only DETECTED for #B = 2.
 //
 // SHAPE (2), RESOLVED.  [MM99] Thm IV.3.2/3.5/3.6 (checked against the
 // text): every finite embedding problem over a Hilbertian field whose kernel
@@ -105,11 +117,14 @@ KnownRegularOverQ := function(K)
     return ok, why;
 end function;
 
-// What shape (3), T wr C2, accepts: abelian T (class field theory) or T in
-// the regular table.  NOT general solvable T; see the header.
+// What shape (3), T wr C2, accepts: solvable T (Fitting induction, see the
+// header) or T in the regular table.
 KnownForWreathOverQuadratic := function(T)
     if IsAbelian(T) then
         return true, "abelian (class field theory over F)";
+    end if;
+    if IsSolvable(T) then
+        return true, "solvable (Fitting-supplement induction, split nilpotent layers [NSW08 (9.6.10)])";
     end if;
     ok, why := KnownRegularTableOverQ(T);
     return ok, why;

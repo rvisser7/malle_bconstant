@@ -11,11 +11,30 @@
 //
 //  (T) TAME TEST AT A PRIME p WHERE F/Q IS TAME.  It searches for X,Y in G
 //      with pi(X)=bX, pi(Y)=bY and X*Y*X^-1 = Y^p, i.e. for a lift that
-//      factors through the TAME quotient of G_{Q_p}.  A lift sends wild
-//      inertia into a p-subgroup of N, so when p does not divide #N that
-//      subgroup is trivial and the tame test is exact in both directions.
-//      When p | #N the lift may be genuinely wildly ramified, and a failed
-//      tame test proves nothing.
+//      factors through the TAME quotient of G_{Q_p}.  It is EXACT in both
+//      directions, whether or not p divides #N:
+//
+//      Proposition.  If phi_p is tamely ramified, then phi_p lifts through
+//      pi iff it has a tamely ramified lift.
+//
+//      Proof.  Let rho be any lift, D its image, I and P the images of
+//      inertia and wild inertia.  phi_p kills wild inertia, so P <= N; P is
+//      a normal p-subgroup of I and I/P is cyclic of order prime to p.  By
+//      Schur-Zassenhaus I = P : J, and for a Frobenius lift X (with the
+//      prescribed image bX) X J X^-1 is another complement, so
+//      w X J X^-1 w^-1 = J for some w in P.  Replace X by wX: pi(wX) = bX
+//      since P <= N, and now X normalises J.  J -> I/P is an X-equivariant
+//      isomorphism and Frobenius acts on I/P by p-th powers, so
+//      X Y X^-1 = Y^p for every Y in J.  The J-component Y of the image of
+//      a tame inertia generator has pi(Y) = bY.  So the tame search, which
+//      looks for exactly such X, Y anywhere in G, succeeds.  Conversely
+//      X Y X^-1 = Y^p forces p not dividing ord(Y), and (X, Y) defines a
+//      tame lift.  []
+//
+//      (Independent review, 22 Dec 2026, Proposition 1.  The lift found need
+//      not have the same image as rho; only its existence matters.)  The
+//      sound policy used to return Unknown when p | #N; that was correct but
+//      weaker than necessary, and only the UPPER bound is affected.
 //
 //  (W) PRO-p TEST AT A PRIME WHERE F/Q IS WILD.  Success exhibits a lift of
 //      G_{Q_p}(p) -> Dp, where Dp is the image of the maximal pro-p quotient.
@@ -41,8 +60,10 @@
 //     actually produces a lift.
 //
 // POLICY.  DefaultLocalPolicy is the sound reading above.  LegacyLocalPolicy
-// reproduces the pre-refactor behaviour, in which (T) with p | #N and (W)
-// both veto.  Legacy is retained ONLY so that diagnose_disc.m and
+// reproduces the pre-refactor behaviour, in which (W) also vetoes.  (It used
+// to differ in (T) as well, vetoing when p | #N; by the Proposition that
+// veto was in fact correct, so the two policies now agree on (T) and the
+// tame_veto_when_p_divides_kernel field no longer changes anything.)  Legacy is retained ONLY so that diagnose_disc.m and
 // diagnose_prp.m can measure
 // how many published cells the correction moves; do not compute with it.
 //
@@ -107,15 +128,13 @@ LocalVerdictAtPrime := function(ebp, p, policy)
         if ok then
             return LocalVerdictYes, "tame lift exhibited";
         end if;
+        // Exact by the Proposition in the header, for every kernel order.
         if (#N mod p) ne 0 then
             return LocalVerdictNo,
                    "no tame lift, and p does not divide #Ker(pi), so no wild lift exists either";
         end if;
-        if policy`tame_veto_when_p_divides_kernel then
-            return LocalVerdictNo, "no tame lift (legacy policy: vetoing anyway)";
-        end if;
-        return LocalVerdictUnknown,
-               "no tame lift, but p | #Ker(pi) so a wildly ramified lift is not excluded";
+        return LocalVerdictNo,
+               "no tame lift; phi_p is tame, so no lift at all (Schur-Zassenhaus)";
     end if;
 
     // ---- F/Q wild at p ----------------------------------------------------
