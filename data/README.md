@@ -15,9 +15,9 @@ Each file is formatted to be easily uploadable into a PostgreSQL database using 
 | `malle_turkelli_b` | smallint | Turkelli's conjectured $b$ (for discriminant ordering) |
 | `malle_wang_b` | smallint | Wang's conjectured $b$ (for discriminant ordering) |
 | `malle_b_status` | smallint | An integer which encodes the relationship between the three $b$ above |
-| `malle_b_prp` | smallint | Malle's original conjectured $b$ (for product of ramified primes ordering) |
-| `malle_turkelli_b_prp` | smallint | Turkelli's conjectured $b$ (for product of ramified primes ordering) |
-| `malle_wang_b_prp` | smallint | Wang's conjectured $b$ (for product of ramified primes ordering) |
+| `malle_b_prp` | integer | Malle's original conjectured $b$ (for product of ramified primes ordering) |
+| `malle_turkelli_b_prp` | integer | Turkelli's conjectured $b$ (for product of ramified primes ordering) |
+| `malle_wang_b_prp` | integer | Wang's conjectured $b$ (for product of ramified primes ordering) |
 | `malle_b_status_prp` | smallint | An integer which encodes the relationship between the three $b$ above  |       
 
 
@@ -31,3 +31,7 @@ For a fixed ordering write $b_M$, $b_W$, $b_T$ for Malle's, Wang's, and Türkell
 | `3` | $b_M < b_W < b_T$ |
 | `4` | $b_M < b_T$ and $b_W$ unknown |
 | `\N` | the relationship could not be determined |
+
+Status `3` can appear with `malle_wang_b` (or `malle_wang_b_prp`) equal to `\N`: the computed bracket for $b_W$ can prove $b_M < b_W < b_T$ without pinning $b_W$ down.
+
+The three prp $b$ columns are `integer`, not `smallint`. prp $b$-constants of large groups exceed the `smallint` maximum of 32,767: for example $b_M(S_{43}) = p(43) - 1 = 63{,}260$ (43T10) and 44T564 has $b = 95{,}326$. A database created with `smallint` prp columns needs `ALTER TABLE ... ALTER COLUMN ... TYPE integer` for these three columns before the data is loaded. The discriminant columns stay `smallint` (the largest value is 31).

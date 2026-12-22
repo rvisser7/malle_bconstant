@@ -17,7 +17,8 @@ COLUMNS = ["label", "malle_b", "malle_turkelli_b", "malle_wang_b", "malle_b_stat
            "malle_b_prp", "malle_turkelli_b_prp", "malle_wang_b_prp",
            "malle_b_status_prp"]
 HEADER = "|".join(COLUMNS)
-TYPES = "text|" + "|".join(["smallint"] * (len(COLUMNS) - 1))
+# The three prp b columns are integer (prp b-constants exceed 32767).
+TYPES = "text|" + "|".join(["smallint"] * 4 + ["integer"] * 3 + ["smallint"])
 NULL = r"\N"
 
 

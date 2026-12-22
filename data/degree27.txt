@@ -1,5 +1,5 @@
 label|malle_b|malle_turkelli_b|malle_wang_b|malle_b_status|malle_b_prp|malle_turkelli_b_prp|malle_wang_b_prp|malle_b_status_prp
-text|smallint|smallint|smallint|smallint|smallint|smallint|smallint|smallint
+text|smallint|smallint|smallint|smallint|integer|integer|integer|smallint
 
 27T1|1|1|1|0|3|3|3|0
 27T2|4|4|4|0|7|7|7|0

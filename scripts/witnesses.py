@@ -8,13 +8,16 @@ classifies every witness against the stored row for its label:
 
   no-gain    b_witness <= b_M: proves nothing new.
   consistent b_W is stored exactly and b_witness <= b_W.
-  settles    b_W is unknown and b_witness = b_T, so b_W = b_T.
+  settles    b_W is unknown and b_witness = b_T, so b_W = b_T (but see
+             CONFLICT for status 3).
   raises     b_W is unknown and b_M < b_witness < b_T: the lower bound goes
              up, but whether the bracket now closes needs the upper bound,
              which the data files do not store -- recompute the row.
   CONFLICT   b_witness exceeds a stored exact b_W or b_T, or the witness's
-             b_M / b_T disagree with the stored ones.  Something is wrong,
-             either in the data or in the code: investigate.
+             b_M / b_T disagree with the stored ones, or the row has status 3
+             (which proves b_W < b_T strictly, even when b_W itself is null)
+             and b_witness = b_T.  Something is wrong, either in the data or
+             in the code: investigate.
   ERROR      the Magma verification itself failed for this witness.
 
     python3 scripts/witnesses.py --ordering prp
@@ -34,8 +37,8 @@ from collections import defaultdict
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
-from run_parallel import (COLUMNS, NULL, ORDERINGS, read_data, write_data,  # noqa: E402
-                          b_values, load_witnesses)
+from run_parallel import (COLUMNS, NULL, ORDERINGS, read_data,  # noqa: E402
+                          merge_write, b_values, load_witnesses)
 
 WITNESS_DIR = os.path.join(REPO_ROOT, "data", "witnesses")
 
@@ -48,7 +51,7 @@ def classify(stored, w):
     """stored = (b_M, b_T, wang, status) strings from the data file;
     w = (b_witness, b_M, b_T, identification_exact, source).  Returns (verdict, detail)."""
     bw, wbM, wbT, _, _ = w
-    sM, sT, sW, _ = stored
+    sM, sT, sW, sStatus = stored
     if sM == NULL or sT == NULL:
         return "not-computed", "row has no b_M/b_T yet"
     sM, sT = int(sM), int(sT)
@@ -64,6 +67,11 @@ def classify(stored, w):
             return "CONFLICT", f"b_witness={bw} > stored b_W={sW}"
         return "consistent", f"b_witness={bw} <= stored b_W={sW}"
     if bw == sT:
+        if sStatus == "3":
+            # Status 3 is set from the bracket [L, U] with U < b_T, so it
+            # proves b_M < b_W < b_T even though b_W was not pinned down.
+            return "CONFLICT", (f"b_witness={bw} = b_T, but the stored status 3 "
+                                f"proves b_W < b_T")
         return "settles", f"b_W = b_T = {sT}"
     return "raises", f"b_W >= {bw} (b_M={sM}, b_T={sT}); recompute to close"
 
@@ -95,7 +103,7 @@ def main():
 
     tally = defaultdict(int)
     raise_labels = []
-    pending = []          # (path, header, types, rows) to write if --apply
+    pending = []          # (path, {label: four values}) to write if --apply
     for n in sorted(by_degree):
         path = os.path.join(args.data_dir, f"degree{n}.txt")
         if not os.path.exists(path):
@@ -105,7 +113,7 @@ def main():
             continue
         header, types, rows = read_data(path)
         idx = {r[0]: r for r in rows}
-        changed = False
+        updates = {}
         for label in sorted(by_degree[n], key=lambda s: int(s.split("T", 1)[1])):
             for msg in errors.get(label, []):
                 print(f"[ERROR   ] {label}: {msg}")
@@ -125,12 +133,9 @@ def main():
                 raise_labels.append(label)
             if verdict == "settles" and args.apply:
                 bM, bT = int(stored[0]), int(stored[1])
-                vals = b_values(bM, bT, bT, bT)
-                for o, v in zip(offs, vals):
-                    row[o] = v
-                changed = True
-        if changed:
-            pending.append((path, header, types, rows))
+                updates[label] = b_values(bM, bT, bT, bT)
+        if updates:
+            pending.append((path, updates))
 
     if args.write_labels is not None:
         with open(args.write_labels, "w", encoding="utf-8") as fh:
@@ -142,8 +147,8 @@ def main():
             print("\n--apply: NOTHING written, because there are conflicts. "
                   "Resolve them first.")
         else:
-            for path, header, types, rows in pending:
-                write_data(path, header, types, rows)
+            for path, updates in pending:
+                merge_write(path, updates, offs)
             print(f"\n--apply: wrote {tally.get('settles', 0)} row(s) in "
                   f"{len(pending)} file(s).")
 

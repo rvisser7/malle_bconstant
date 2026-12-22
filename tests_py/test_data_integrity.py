@@ -62,5 +62,26 @@ class RepositoryDataIntegrityTests(unittest.TestCase):
                         self.assertLess(bM_i, bT_i)
 
 
+    def test_declared_types_hold_every_value(self):
+        # psycodict loads these files into PostgreSQL with the types on line 2.
+        # prp b-constants exceed the smallint range (e.g. 44T564 has 95326),
+        # so the three prp b columns must be integer, and every value must fit
+        # the type it is declared with.
+        limits = {"smallint": 2**15 - 1, "integer": 2**31 - 1}
+        want = (["text"] + ["smallint"] * 4 + ["integer"] * 3 + ["smallint"])
+        paths = sorted(glob.glob(os.path.join(rp.REPO_ROOT, "data", "degree*.txt")))
+        for path in paths:
+            _, types, rows = rp.read_data(path)
+            types = types.split("|")
+            self.assertEqual(types, want, path)
+            for row in rows:
+                for col, typ, cell in zip(rp.COLUMNS[1:], types[1:], row[1:]):
+                    if cell == rp.NULL:
+                        continue
+                    v = int(cell)
+                    self.assertTrue(0 <= v <= limits[typ],
+                                    (os.path.basename(path), row[0], col, v, typ))
+
+
 if __name__ == "__main__":
     unittest.main()

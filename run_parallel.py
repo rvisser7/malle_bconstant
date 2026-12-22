@@ -38,6 +38,20 @@ b(pi,phi) <= b_witness need not be tested at all (and b_witness=b_T returns
 immediately).  The witness's stored b_M,b_T are checked against fresh Phase 1
 before it can prune anything.  The merge step then checks the witness again as
 a defence-in-depth consistency check.  --no-witnesses disables all of this.
+In --verify mode the witnesses are NOT fed to Magma (unless
+--verify-trust-witnesses): the bracket is recomputed from the local tests and
+certificates alone and the witness is then checked against its upper bound,
+which is the only way a witness that contradicts the local tests can show up.
+
+Exit status: 0 when every requested group produced a result and nothing
+conflicted; 1 on a mismatch or conflict; 2 when the run is incomplete (a
+Magma ERROR, a failed or timed-out chunk, a missing data file, an unknown
+--labels-file label, or a --verify selection that matched nothing).  Fill runs
+write every successful result before exiting nonzero.
+
+Each write re-reads the degree file and changes only the cells this run
+computed, under an exclusive lock (data/.degree<n>.txt.lock), so a disc run
+and a prp run on the same files can safely run at the same time.
 
 All of the mathematics lives in magma/ -- see magma/README.md. This script
 knows only two things about it: how to invoke an entry point, and how to turn
@@ -52,8 +66,14 @@ import datetime
 import subprocess
 import random
 import tempfile
+import contextlib
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
+
+try:                      # POSIX only; on other platforms writes are unlocked
+    import fcntl
+except ImportError:       # pragma: no cover
+    fcntl = None
 
 # --------------------------------------------------------------------------
 # File schema  (must match the generator that created the data files)
@@ -207,6 +227,46 @@ def write_data(path, header, types, rows):
             os.remove(tmp)
 
 
+@contextlib.contextmanager
+def data_lock(path):
+    """Exclusive lock for one data file, held across read-merge-write.
+
+    The lock lives in a hidden sibling file (.degree<n>.txt.lock), not on the
+    data file itself: write_data replaces the data file, so a lock on its old
+    inode would protect nothing.  Without fcntl (Windows) this is a no-op.
+    """
+    if fcntl is None:
+        yield
+        return
+    d, base = os.path.split(os.path.abspath(path))
+    with open(os.path.join(d, f".{base}.lock"), "a+") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def merge_write(path, updates, offsets):
+    """Re-read path, set row[offsets] := updates[label], write it back.
+
+    The whole transaction runs under data_lock, and only the cells this run
+    computed are touched.  So a disc run and a prp run on the same degree
+    file (or two runs on disjoint chunks) no longer overwrite each other's
+    results, which plain read-at-start / write-everything did.
+    """
+    if not updates:
+        return
+    with data_lock(path):
+        header, types, rows = read_data(path)
+        for r in rows:
+            vals = updates.get(r[0])
+            if vals is not None:
+                for off, v in zip(offsets, vals):
+                    r[off] = v
+        write_data(path, header, types, rows)
+
+
 def label_index(label):
     """'12T7' -> 7."""
     return int(label.split("T", 1)[1])
@@ -279,9 +339,17 @@ def parse_outfile(outfile):
     results, errors, seconds, provisional = {}, {}, {}, set()
     if not os.path.exists(outfile):
         return results, errors, seconds, provisional
-    with open(outfile) as f:
-        for ln in f:
-            ln = ln.strip()
+    with open(outfile, encoding="utf-8") as f:
+        for raw in f:
+            # Magma's Write ends every record with a newline.  A record
+            # without one was cut off mid-write (a kill, a full disk), and its
+            # last field may be a prefix of the real number: "...|12" written
+            # as "...|1".  Such a line must not be read as a result; the
+            # previous complete line for that index (e.g. its Phase 1 line)
+            # stays in force.
+            if not raw.endswith("\n"):
+                continue
+            ln = raw.strip()
             if not ln or ln.startswith("index|"):
                 continue
             parts = ln.split("|")
@@ -295,9 +363,17 @@ def parse_outfile(outfile):
             if len(parts) < 5:
                 continue
             try:
-                results[i] = tuple(int(x) for x in parts[1:5])
+                vals = tuple(int(x) for x in parts[1:5])
             except ValueError:
                 continue
+            bM, bT, lo, up = vals
+            if not (0 <= bM <= lo <= up <= bT):
+                errors[i] = (f"malformed result line {ln!r}: expected "
+                             f"0 <= b_M <= lower <= upper <= b_T")
+                results.pop(i, None)
+                provisional.discard(i)
+                continue
+            results[i] = vals
             if len(parts) >= 7 and parts[6].strip() == "phase1":
                 provisional.add(i)
             else:
@@ -676,6 +752,15 @@ def main():
                      help="restrict --verify (or --retry-unresolved) to the "
                           "labels listed in PATH (one per line, e.g. 24T8727; "
                           "blank lines and # comments ignored)")
+    grp.add_argument("--verify-trust-witnesses", action="store_true",
+                     help="with --verify, still hand verified witnesses to "
+                          "Magma as KnownLower. By default --verify does not: "
+                          "with the witness as a floor for BOTH bounds, Phase 2 "
+                          "cannot reveal that the local tests alone would put "
+                          "the upper bound below the witness. Without it the "
+                          "witness is compared with the independent bracket in "
+                          "Python (a WITNESS CONFLICT if it exceeds the upper "
+                          "bound). Faster, but a weaker check.")
     grp.add_argument("--mismatch-log",
                      default=os.path.join(REPO_ROOT, "bconstant_mismatches.log"),
                      help="where to APPEND mismatches found by --verify, as they "
@@ -690,6 +775,8 @@ def main():
         ap.error("--retry-unresolved writes; --verify does not. Pick one.")
     if args.force_overwrite and not args.retry_unresolved:
         ap.error("--force-overwrite only makes sense with --retry-unresolved")
+    if args.verify_trust_witnesses and not args.verify:
+        ap.error("--verify-trust-witnesses only makes sense with --verify")
 
     cfg = ORDERINGS[args.ordering]
     target_offsets = [COLUMNS.index(c) for c in cfg["cols"]]
@@ -729,17 +816,21 @@ def main():
           f"entry={entry_path}")
 
     # --- Load every degree, build the task list -----------------------------
-    state = {}      # n -> dict(path, header, types, rows, idx_to_row)
+    state = {}      # n -> dict(path, header, types, rows, idx_to_row, updates)
     tasks = []      # (n, chunk_indices)
+    missing_files = []
+    known_labels = set()
     for n in degrees:
         path = os.path.join(args.data_dir, args.name.format(n=n))
         if not os.path.exists(path):
             print(f"[warn] degree {n}: {path} not found, skipping")
+            missing_files.append(path)
             continue
         header, types, rows = read_data(path)
         idx_to_row = {label_index(r[0]): r for r in rows}
+        known_labels.update(r[0] for r in rows)
         state[n] = dict(path=path, header=header, types=types,
-                        rows=rows, idx_to_row=idx_to_row)
+                        rows=rows, idx_to_row=idx_to_row, updates={})
 
         if args.verify:
             # Ignore the sentinel entirely: recompute as if nothing were filled
@@ -790,6 +881,16 @@ def main():
         for c in chunked(targets, args.chunk_size):
             tasks.append((n, c))
 
+    unknown_labels = []
+    if only_labels is not None:
+        wanted = {lab for lab in only_labels
+                  if lab.split("T", 1)[0].isdigit()
+                  and int(lab.split("T", 1)[0]) in degrees}
+        unknown_labels = sorted(wanted - known_labels)
+        for lab in unknown_labels:
+            print(f"[warn] {lab} (from {args.labels_file}) is not in any "
+                  f"selected data file")
+
     if args.dry_run:
         total = sum(len(c) for _, c in tasks)
         verb = "verified" if args.verify else "computed"
@@ -797,15 +898,31 @@ def main():
         return
 
     if not tasks:
+        if args.verify:
+            # An empty selection is not evidence of agreement.
+            print("\nINCOMPLETE: --verify selected no groups (check --degrees, "
+                  "--only-status, --labels-file and the data files).")
+            sys.exit(2)
         print("\nNothing to do -- all requested degrees are complete.")
+        if missing_files or unknown_labels:
+            sys.exit(2)
         return
+    n_requested = sum(len(c) for _, c in tasks)
 
     # --- Run in parallel; merge + flush as chunks finish --------------------
     mode = "VERIFY (nothing will be written)" if args.verify else "fill"
     print(f"\nLaunching {len(tasks)} chunks on {args.workers} workers "
           f"[{mode}]\n(scratch: {workdir})\n" + "=" * 60, flush=True)
+    # In --verify mode the witnesses are NOT handed to Magma (unless
+    # --verify-trust-witnesses): Phase 2 then computes the bracket from the
+    # local tests and certificates alone, and apply_witness below compares
+    # the witness with that independent upper bound.
+    feed_witnesses = not args.verify or args.verify_trust_witnesses
+
     def known_lower_rows(n, chunk):
         rows = []
+        if not feed_witnesses:
+            return rows
         for i in chunk:
             w = witnesses.get(f"{n}T{i}")
             if w is None:
@@ -819,6 +936,7 @@ def main():
                 for (n, c) in tasks]
     done_chunks = defaultdict(int)
     n_failed = [0]                # so the first failure can be shown in full
+    n_errors = [0]                # groups whose Magma run ended in an ERROR line
     n_done = [0]                  # completed chunks, for the --quiet progress line
     tally = defaultdict(int)      # verify mode: match / new / mismatch counts
     mismatches = []               # verify mode: human-readable lines
@@ -909,6 +1027,7 @@ def main():
                                    if i not in provisional}
 
                     for i, msg in errors.items():
+                        n_errors[0] += 1
                         print(f"[MERR] {n}T{i}: {msg}", flush=True)
                         log_line(args.error_log, f"{n}T{i}\t{args.ordering}\tERROR\t{msg}")
 
@@ -970,6 +1089,7 @@ def main():
                                           and vals[2] != NULL)
                                 for off, v in zip(target_offsets, vals):
                                     row[off] = v
+                                st["updates"][row[0]] = list(vals)
                                 if filled:
                                     tally["filled"] += 1
                                     if not args.quiet:
@@ -983,8 +1103,8 @@ def main():
                     if not args.verify and results:
                         if (done_chunks[n] % args.flush_every == 0
                                 or done_chunks[n] == expected[n]):
-                            write_data(st["path"], st["header"], st["types"],
-                                       st["rows"])
+                            merge_write(st["path"], st["updates"],
+                                        target_offsets)
 
                     if args.quiet:
                         if (args.progress_every
@@ -1022,15 +1142,32 @@ def main():
         print(f"  agree with the data files : {tally['match']}")
         print(f"  not previously computed   : {tally['new']}")
         print(f"  DISAGREE                  : {tally['mismatch']}")
+        if tally["witness_conflict"]:
+            print(f"  WITNESS CONFLICT          : {tally['witness_conflict']}")
         if mismatches:
             print(f"\nMismatches appended to {args.mismatch_log}")
             sys.exit(1)
+        # Groups that were never compared are not evidence of agreement.
+        # Count comparisons, not failures: a group whose Phase 2 ended in an
+        # ERROR line, a chunk that died, a missing degree file or an unknown
+        # label all leave the count short.
+        compared = (tally["match"] + tally["new"] + tally["mismatch"]
+                    + tally["witness_conflict"])
+        short = []
+        if compared != n_requested:
+            short.append(f"only {compared} of {n_requested} requested groups "
+                         f"were compared")
+        if n_errors[0]:
+            short.append(f"{n_errors[0]} group(s) ended in a Magma ERROR")
         if n_failed[0]:
-            # Chunks that never ran are not evidence of agreement.  Without
-            # this, a run where Magma failed on everything would report a
-            # clean bill of health.
-            print(f"\nINCOMPLETE: {n_failed[0]} of {len(tasks)} chunks failed, "
-                  f"so those groups were never checked.")
+            short.append(f"{n_failed[0]} chunk(s) failed or timed out")
+        if missing_files:
+            short.append(f"{len(missing_files)} data file(s) not found")
+        if unknown_labels:
+            short.append(f"{len(unknown_labels)} requested label(s) not found")
+        if short:
+            print("\nINCOMPLETE: " + "; ".join(short)
+                  + f". See {args.error_log}.")
             sys.exit(2)
         print("\nNo disagreements. Nothing was written.")
         return
@@ -1038,8 +1175,31 @@ def main():
     # Final safety flush
     for n, st in state.items():
         if n in done_chunks:
-            write_data(st["path"], st["header"], st["types"], st["rows"])
-    print("=" * 60 + "\nAll done.")
+            merge_write(st["path"], st["updates"], target_offsets)
+
+    # Exit status: 0 only if every requested group produced a result and
+    # nothing conflicted.  Successful results are written above either way.
+    problems = []
+    if n_errors[0]:
+        problems.append(f"{n_errors[0]} group(s) ended in a Magma ERROR")
+    if n_failed[0]:
+        problems.append(f"{n_failed[0]} chunk(s) failed or timed out")
+    if missing_files:
+        problems.append(f"{len(missing_files)} data file(s) not found")
+    if unknown_labels:
+        problems.append(f"{len(unknown_labels)} requested label(s) not found")
+    conflicts = tally["conflict"] + tally["witness_conflict"]
+    print("=" * 60)
+    if conflicts:
+        print(f"All done, with {conflicts} conflict(s) left unwritten"
+              + (f"; also {'; '.join(problems)}" if problems else "")
+              + f". See {args.mismatch_log} and {args.error_log}.")
+        sys.exit(1)
+    if problems:
+        print("All done, but INCOMPLETE: " + "; ".join(problems)
+              + f". See {args.error_log}; rerun to retry.")
+        sys.exit(2)
+    print("All done.")
 
 
 # --------------------------------------------------------------------------
