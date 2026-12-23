@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """
 check_against_lmfdb.py  --  Cross-check the generated b-constant data files
-against what is already in the LMFDB (db.gps_transitive).
+against what is already in the LMFDB.
+
+The disc columns are compared with db.gps_transitive.  The prp columns are
+invariants of the abstract group, so the LMFDB keeps them in db.gps_groups:
+the row for nTt is the one labelled gps_transitive.abstract_label.  There is
+no malle_b_prp column there; b_M in the prp ordering is number_divisions - 1.
 
 For every (label, column) cell it classifies the datum as:
   * only in our files   (we have a value, LMFDB has NULL / no such column)
@@ -14,8 +19,8 @@ LMFDB when the column exists and the value is not None.  (\\N in malle_wang_b /
 malle_b_status is a legitimate "undetermined" result, so it is treated as
 "no concrete value to compare" rather than agreement.)
 
-The LMFDB access is isolated in fetch_lmfdb_degree(); everything else is pure
-and unit-testable without a database connection.
+The LMFDB access is isolated in fetch_lmfdb_degree() and fetch_lmfdb_groups();
+everything else is pure and unit-testable without a database connection.
 """
 
 import os
@@ -30,6 +35,12 @@ BCOLS = ["malle_b", "malle_turkelli_b", "malle_wang_b", "malle_b_status",
          "malle_b_status_prp"]
 COLUMNS = ["label"] + BCOLS
 NULL = r"\N"
+
+DISC_COLS = BCOLS[:4]
+# prp column in our files -> the gps_groups column it is compared with
+# (malle_b_prp is compared with number_divisions - 1)
+PRP_SOURCE = {c: c for c in BCOLS[4:]}
+PRP_SOURCE["malle_b_prp"] = "number_divisions"
 
 # Columns for the "LMFDB has it, we don't" example report (Turkelli's / Wang's b,
 # in both orderings). Only these columns collect example labels.
@@ -156,26 +167,53 @@ def lmfdb_columns(table):
     return cols
 
 
-def fetch_lmfdb_degree(table, n, present_bcols, degree_col):
-    """Return {label: {col: value|None}} for all groups of degree n."""
-    proj = ["label"] + list(present_bcols)
-    rows = {}
-    for r in table.search({degree_col: n}, projection=proj):
-        rows[r["label"]] = {c: r.get(c) for c in present_bcols}
+def fetch_lmfdb_groups(groups, labels, prp_cols, batch=1000):
+    """Return {abstract label: {prp col: value|None}} for those of these
+    labels that have a row in gps_groups."""
+    labels, rows = sorted(labels), {}
+    proj = ["label"] + [PRP_SOURCE[c] for c in prp_cols]
+    for k in range(0, len(labels), batch):
+        for r in groups.search({"label": {"$in": labels[k:k + batch]}},
+                               projection=proj):
+            row = {c: r.get(PRP_SOURCE[c]) for c in prp_cols}
+            if row.get("malle_b_prp") is not None:
+                row["malle_b_prp"] -= 1        # number_divisions - 1
+            rows[r["label"]] = row
     return rows
+
+
+def fetch_lmfdb_degree(table, groups, n, present_bcols, degree_col):
+    """Return ({label: {col: value|None}}, labels without a gps_groups row)
+    for all groups of degree n."""
+    disc_cols = [c for c in present_bcols if c in DISC_COLS]
+    prp_cols = [c for c in present_bcols if c in PRP_SOURCE]
+    rows, abstract = {}, {}
+    for r in table.search({degree_col: n},
+                          projection=["label", "abstract_label"] + disc_cols):
+        rows[r["label"]] = {c: r.get(c) for c in disc_cols}
+        abstract[r["label"]] = r.get("abstract_label")
+    group_rows = fetch_lmfdb_groups(
+        groups, {a for a in abstract.values() if a is not None}, prp_cols)
+    no_group = set()
+    for label, a in abstract.items():
+        if a in group_rows:
+            rows[label].update(group_rows[a])
+        else:
+            no_group.add(label)
+    return rows, no_group
 
 
 # --------------------------------------------------------------------------
 #  Reporting
 # --------------------------------------------------------------------------
 def print_report(global_stats, only_f_total, only_l_total, present_bcols,
-                 log_path, examples=10):
+                 log_path, examples=10, no_group=()):
     missing_cols = [c for c in BCOLS if c not in present_bcols]
     print("\n" + "=" * 70)
     print("SUMMARY")
     print("=" * 70)
     if missing_cols:
-        print("Columns not (yet) present in the LMFDB table -- every value we "
+        print("Columns not (yet) present in the LMFDB tables -- every value we "
               "have for these is necessarily 'only in files':")
         print("   " + ", ".join(missing_cols))
     if only_f_total:
@@ -184,6 +222,10 @@ def print_report(global_stats, only_f_total, only_l_total, present_bcols,
     if only_l_total:
         print(f"Group labels in the LMFDB table but with no file row: "
               f"{len(only_l_total)}")
+    if no_group:
+        ex = ", ".join(sorted(no_group, key=label_key)[:examples])
+        print(f"Transitive groups with no gps_groups row, so no prp values to "
+              f"compare with: {len(no_group)}, e.g. {ex}")
 
     print(f"\n{'column':<22}{'only files':>12}{'only lmfdb':>12}"
           f"{'agree':>10}{'DISAGREE':>10}")
@@ -251,7 +293,10 @@ def main():
                     help="optional filter, e.g. '1-19,23,25,28'; default: all "
                          "files found")
     ap.add_argument("--table", default="gps_transitive",
-                    help="LMFDB table name (default: gps_transitive)")
+                    help="LMFDB table with the disc columns and abstract_label "
+                         "(default: gps_transitive)")
+    ap.add_argument("--groups-table", default="gps_groups",
+                    help="LMFDB table with the prp columns (default: gps_groups)")
     ap.add_argument("--degree-col", default="n",
                     help="column holding the degree in that table (default: n)")
     ap.add_argument("--log", default="bconstant_mismatches.log")
@@ -269,16 +314,22 @@ def main():
         return 0
 
     table = get_table(args.table)
-    present_bcols = [c for c in BCOLS if c in lmfdb_columns(table)]
-    print(f"Comparing {len(files)} file(s) against db.{args.table}.")
+    groups = get_table(args.groups_table)
+    disc_present, prp_present = lmfdb_columns(table), lmfdb_columns(groups)
+    present_bcols = ([c for c in DISC_COLS if c in disc_present] +
+                     [c for c, src in PRP_SOURCE.items() if src in prp_present])
+    print(f"Comparing {len(files)} file(s) against db.{args.table} (disc) and "
+          f"db.{args.groups_table} (prp).")
     print(f"b-columns present in LMFDB: {present_bcols or '(none yet)'}")
 
     global_stats = {c: ColStat() for c in BCOLS}
-    only_f_total, only_l_total = set(), set()
+    only_f_total, only_l_total, no_group = set(), set(), set()
 
     for n in sorted(files):
         file_rows = parse_file(files[n])
-        lmfdb_rows = fetch_lmfdb_degree(table, n, present_bcols, args.degree_col)
+        lmfdb_rows, ng = fetch_lmfdb_degree(table, groups, n, present_bcols,
+                                            args.degree_col)
+        no_group |= ng
         stats, of, ol = compare_degree(file_rows, lmfdb_rows)
         for c in BCOLS:
             global_stats[c].merge(stats[c])
@@ -290,7 +341,7 @@ def main():
               f"{len(lmfdb_rows)} lmfdb rows{flag}")
 
     rc = print_report(global_stats, only_f_total, only_l_total,
-                      present_bcols, args.log, args.examples)
+                      present_bcols, args.log, args.examples, no_group)
     sys.exit(rc)
 
 
