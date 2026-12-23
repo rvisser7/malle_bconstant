@@ -189,9 +189,12 @@ class MergeWriteTests(unittest.TestCase):
             disc = [rp.COLUMNS.index(c) for c in rp.ORDERINGS["disc"]["cols"]]
             prp = [rp.COLUMNS.index(c) for c in rp.ORDERINGS["prp"]["cols"]]
             # Two runs that both read the file before either wrote it.
-            rp.merge_write(path, {"6T5": ["1", "2", "2", "1"]}, disc)
-            rp.merge_write(path, {"6T5": ["3", "4", "4", "1"],
-                                  "6T6": ["5", "5", "5", "0"]}, prp)
+            blank = [rp.NULL] * 4
+            self.assertEqual({}, rp.merge_write(path, {
+                "6T5": (blank, ["1", "2", "2", "1"])}, disc))
+            self.assertEqual({}, rp.merge_write(path, {
+                "6T5": (blank, ["3", "4", "4", "1"]),
+                "6T6": (blank, ["5", "5", "5", "0"])}, prp))
             _, _, rows = rp.read_data(path)
         self.assertEqual(rows[0], ["6T5", "1", "2", "2", "1", "3", "4", "4", "1"])
         self.assertEqual(rows[1], ["6T6"] + [rp.NULL] * 4 + ["5", "5", "5", "0"])
