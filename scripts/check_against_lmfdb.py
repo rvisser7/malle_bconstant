@@ -92,6 +92,7 @@ class ColStat:
     only_lmfdb: int = 0
     agree: int = 0
     disagree: list = field(default_factory=list)   # (label, file_val, lmfdb_val)
+    only_files_labels: list = field(default_factory=list)  # labels for only_files
     only_lmfdb_labels: list = field(default_factory=list)  # labels for only_lmfdb
 
     def merge(self, other):
@@ -99,6 +100,7 @@ class ColStat:
         self.only_lmfdb += other.only_lmfdb
         self.agree += other.agree
         self.disagree.extend(other.disagree)
+        self.only_files_labels.extend(other.only_files_labels)
         self.only_lmfdb_labels.extend(other.only_lmfdb_labels)
 
 
@@ -110,6 +112,7 @@ def compare_degree(file_rows, lmfdb_rows, collect_for=TURKELLI_WANG_COLS):
 
     For columns in `collect_for`, the labels of "only in LMFDB" cells (LMFDB has
     a value, our file has \\N or no row) are recorded for the example report.
+    The labels of "only in our files" cells are recorded for every column.
     """
     collect = set(collect_for)
     stats = {c: ColStat() for c in BCOLS}
@@ -125,6 +128,7 @@ def compare_degree(file_rows, lmfdb_rows, collect_for=TURKELLI_WANG_COLS):
                 continue
             if f is not None and l is None:
                 stats[c].only_files += 1
+                stats[c].only_files_labels.append(label)
             elif f is None and l is not None:
                 stats[c].only_lmfdb += 1
                 if c in collect:
@@ -139,6 +143,7 @@ def compare_degree(file_rows, lmfdb_rows, collect_for=TURKELLI_WANG_COLS):
         for c in BCOLS:
             if file_rows[label].get(c) is not None:
                 stats[c].only_files += 1
+                stats[c].only_files_labels.append(label)
     for label in only_l_labels:
         for c in BCOLS:
             if lmfdb_rows[label].get(c) is not None:
@@ -260,6 +265,21 @@ def print_report(global_stats, only_f_total, only_l_total, present_bcols,
                 tail = f"  ... (+{len(labs) - examples} more)" if len(labs) > examples else ""
                 print(f"     {c:<22} {len(labs):>7}:  {ex}{tail}")
 
+    # ---- values we have that the LMFDB does not -----------------------------
+    # (columns the LMFDB does not have at all are already listed at the top)
+    print("\n" + "-" * 70)
+    print("Groups where our files have a value but the LMFDB does not:")
+    found = False
+    for c in present_bcols:
+        labs = sorted(global_stats[c].only_files_labels, key=label_key)
+        if labs:
+            found = True
+            ex = ", ".join(labs[:examples])
+            tail = f"  ... (+{len(labs) - examples} more)" if len(labs) > examples else ""
+            print(f"     {c:<22} {len(labs):>7}:  {ex}{tail}")
+    if not found:
+        print("   (none)")
+
     if total_disagree == 0:
         print("\nNo disagreements. Every overlapping cell matches. \u2713")
         return 0
@@ -301,8 +321,8 @@ def main():
                     help="column holding the degree in that table (default: n)")
     ap.add_argument("--log", default="bconstant_mismatches.log")
     ap.add_argument("--examples", type=int, default=10,
-                    help="how many example labels to show for the "
-                         "Turkelli/Wang 'in LMFDB but not computed' report")
+                    help="how many example labels to show per column for values "
+                         "that only the LMFDB or only our files have (default: 10)")
     args = ap.parse_args()
 
     files = find_files(args.data_dir, args.name)

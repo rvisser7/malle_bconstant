@@ -45,7 +45,7 @@ GROUPS = FakeTable(
 
 
 class CheckAgainstLmfdbTests(unittest.TestCase):
-    def run_main(self, *rows, groups=GROUPS):
+    def run_main(self, *rows, groups=GROUPS, args=()):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "degree6.txt"), "w") as f:
                 f.write("\n".join(["|".join(cal.COLUMNS), "types", "", *rows, ""]))
@@ -53,7 +53,7 @@ class CheckAgainstLmfdbTests(unittest.TestCase):
             tables = {"gps_transitive": TRANSITIVE, "gps_groups": groups}
             out = io.StringIO()
             with mock.patch.object(cal, "get_table", tables.get), \
-                    mock.patch.object(sys, "argv", ["x", "--data-dir", d, "--log", log]), \
+                    mock.patch.object(sys, "argv", ["x", "--data-dir", d, "--log", log, *args]), \
                     contextlib.redirect_stdout(out), \
                     self.assertRaises(SystemExit) as stop:
                 cal.main()
@@ -75,6 +75,16 @@ class CheckAgainstLmfdbTests(unittest.TestCase):
         self.assertEqual(table["malle_b_prp"], ["1", "0", "3", "0"])
         self.assertEqual(table["malle_turkelli_b_prp"], ["2", "0", "2", "0"])
         self.assertIn("no prp values to compare with: 2, e.g. 6T6, 6T7", out)
+
+    def test_examples_of_values_only_in_our_files(self):
+        rows = ["6T1|1|1|1|0|3|3|3|0", "6T5|1|2|2|1|5|5|5|0", "6T6|1|1|1|0|7|7|7|0"]
+        _, out, _ = self.run_main(*rows)
+        report = out.split("our files have a value but the LMFDB does not:")[1]
+        self.assertRegex(report, r"malle_b_prp +1:  6T6\n")
+        self.assertRegex(report, r"malle_wang_b_prp +2:  6T5, 6T6\n")
+        self.assertNotRegex(report, r"malle_wang_b ")
+        _, out, _ = self.run_main(*rows, args=["--examples", "1"])
+        self.assertRegex(out, r"malle_wang_b_prp +2:  6T5  \.\.\. \(\+1 more\)\n")
 
     def test_prp_mismatches(self):
         code, _, mismatches = self.run_main("6T1|1|1|1|0|4|3|3|0",
