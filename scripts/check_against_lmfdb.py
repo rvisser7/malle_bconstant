@@ -31,6 +31,17 @@ BCOLS = ["malle_b", "malle_turkelli_b", "malle_wang_b", "malle_b_status",
 COLUMNS = ["label"] + BCOLS
 NULL = r"\N"
 
+# Columns for the "LMFDB has it, we don't" example report (Turkelli's / Wang's b,
+# in both orderings). Only these columns collect example labels.
+TURKELLI_WANG_COLS = ["malle_turkelli_b", "malle_wang_b",
+                      "malle_turkelli_b_prp", "malle_wang_b_prp"]
+
+
+def label_key(label):
+    """'12T7' -> (12, 7) for stable numeric sorting across degrees."""
+    n, t = label.split("T", 1)
+    return (int(n), int(t))
+
 
 # --------------------------------------------------------------------------
 #  Pure helpers (no LMFDB dependency)
@@ -70,20 +81,26 @@ class ColStat:
     only_lmfdb: int = 0
     agree: int = 0
     disagree: list = field(default_factory=list)   # (label, file_val, lmfdb_val)
+    only_lmfdb_labels: list = field(default_factory=list)  # labels for only_lmfdb
 
     def merge(self, other):
         self.only_files += other.only_files
         self.only_lmfdb += other.only_lmfdb
         self.agree += other.agree
         self.disagree.extend(other.disagree)
+        self.only_lmfdb_labels.extend(other.only_lmfdb_labels)
 
 
-def compare_degree(file_rows, lmfdb_rows):
+def compare_degree(file_rows, lmfdb_rows, collect_for=TURKELLI_WANG_COLS):
     """Compare one degree. file_rows/lmfdb_rows are {label: {col: int|None}}.
 
     LMFDB rows need only contain the columns that actually exist; a missing key
     is read as None (i.e. LMFDB has no value for that cell).
+
+    For columns in `collect_for`, the labels of "only in LMFDB" cells (LMFDB has
+    a value, our file has \\N or no row) are recorded for the example report.
     """
+    collect = set(collect_for)
     stats = {c: ColStat() for c in BCOLS}
     labels_f, labels_l = set(file_rows), set(lmfdb_rows)
     only_f_labels = labels_f - labels_l
@@ -99,6 +116,8 @@ def compare_degree(file_rows, lmfdb_rows):
                 stats[c].only_files += 1
             elif f is None and l is not None:
                 stats[c].only_lmfdb += 1
+                if c in collect:
+                    stats[c].only_lmfdb_labels.append(label)
             elif f == l:
                 stats[c].agree += 1
             else:
@@ -113,6 +132,8 @@ def compare_degree(file_rows, lmfdb_rows):
         for c in BCOLS:
             if lmfdb_rows[label].get(c) is not None:
                 stats[c].only_lmfdb += 1
+                if c in collect:
+                    stats[c].only_lmfdb_labels.append(label)
 
     return stats, only_f_labels, only_l_labels
 
@@ -147,7 +168,8 @@ def fetch_lmfdb_degree(table, n, present_bcols, degree_col):
 # --------------------------------------------------------------------------
 #  Reporting
 # --------------------------------------------------------------------------
-def print_report(global_stats, only_f_total, only_l_total, present_bcols, log_path):
+def print_report(global_stats, only_f_total, only_l_total, present_bcols,
+                 log_path, examples=10):
     missing_cols = [c for c in BCOLS if c not in present_bcols]
     print("\n" + "=" * 70)
     print("SUMMARY")
@@ -172,6 +194,29 @@ def print_report(global_stats, only_f_total, only_l_total, present_bcols, log_pa
         total_disagree += len(s.disagree)
         print(f"{c:<22}{s.only_files:>12}{s.only_lmfdb:>12}"
               f"{s.agree:>10}{len(s.disagree):>10}")
+
+    # ---- Turkelli's / Wang's b that LMFDB has but we have not computed ------
+    combined = set()
+    for c in TURKELLI_WANG_COLS:
+        combined |= set(global_stats[c].only_lmfdb_labels)
+    print("\n" + "-" * 70)
+    print("Groups where the LMFDB has Turkelli's or Wang's b but our files do "
+          "not:")
+    if not combined:
+        print("   (none)")
+    else:
+        ordered = sorted(combined, key=label_key)
+        shown = ", ".join(ordered[:examples])
+        more = f"  ... (+{len(ordered) - examples} more)" if len(ordered) > examples else ""
+        print(f"   {len(ordered)} group(s); first {min(examples, len(ordered))}: "
+              f"{shown}{more}")
+        # per-column breakdown for context
+        for c in TURKELLI_WANG_COLS:
+            labs = sorted(set(global_stats[c].only_lmfdb_labels), key=label_key)
+            if labs:
+                ex = ", ".join(labs[:examples])
+                tail = f"  ... (+{len(labs) - examples} more)" if len(labs) > examples else ""
+                print(f"     {c:<22} {len(labs):>7}:  {ex}{tail}")
 
     if total_disagree == 0:
         print("\nNo disagreements. Every overlapping cell matches. \u2713")
@@ -210,6 +255,9 @@ def main():
     ap.add_argument("--degree-col", default="n",
                     help="column holding the degree in that table (default: n)")
     ap.add_argument("--log", default="bconstant_mismatches.log")
+    ap.add_argument("--examples", type=int, default=10,
+                    help="how many example labels to show for the "
+                         "Turkelli/Wang 'in LMFDB but not computed' report")
     args = ap.parse_args()
 
     files = find_files(args.data_dir, args.name)
@@ -242,7 +290,7 @@ def main():
               f"{len(lmfdb_rows)} lmfdb rows{flag}")
 
     rc = print_report(global_stats, only_f_total, only_l_total,
-                      present_bcols, args.log)
+                      present_bcols, args.log, args.examples)
     sys.exit(rc)
 
 
