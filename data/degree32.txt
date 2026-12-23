@@ -11568,5 +11568,5 @@ text|smallint|smallint|smallint|smallint|integer|integer|integer|smallint
 32T2801320|3|3|3|0|\N|\N|\N|\N
 32T2801321|3|3|3|0|\N|\N|\N|\N
 32T2801322|1|1|1|0|\N|\N|\N|\N
-32T2801323|2|2|2|0|\N|\N|\N|\N
+32T2801323|2|2|2|0|4187|4187|4187|0
 32T2801324|1|1|1|0|\N|\N|\N|\N
