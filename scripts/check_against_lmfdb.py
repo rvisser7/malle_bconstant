@@ -142,7 +142,7 @@ def compare_degree(file_rows, lmfdb_rows, collect_for=TURKELLI_WANG_COLS):
 #  LMFDB access (isolated so the rest stays testable)
 # --------------------------------------------------------------------------
 def get_table(table_name):
-    from lmfdb import db                      # lazy: only needed for a real run
+    from lmf import db                      # lazy: only needed for a real run
     return getattr(db, table_name)
 
 
@@ -244,7 +244,7 @@ def print_report(global_stats, only_f_total, only_l_total, present_bcols,
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data-dir", default="../malle_new_product2")
+    ap.add_argument("--data-dir", default="data")
     ap.add_argument("--name", default="degree{n}.txt",
                     help="data filename pattern, must contain {n}")
     ap.add_argument("--degrees", default=None,
