@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 import run_parallel as rp
@@ -16,12 +17,15 @@ import os, sys
 args = dict(arg.split(":=", 1) for arg in sys.argv if ":=" in arg)
 with open(os.environ["ARGV_LOG"], "a") as log:
     print(" ".join(sys.argv[1:]), file=log)
+    if "permfile" in args:
+        print("PERM " + open(args["permfile"]).read().strip(), file=log)
 n = int(args["n"])
 with open(args["outfile"], "w") as f:
     for i in map(int, open(args["idxfile"]).read().split()):
-        print(f"{i}|{n}|{n + i}|{n}|{n + i}|0|phase1", file=f)
+        j = i % 1000                  # 2016.c has index 10^12 + 3
+        print(f"{i}|{n}|{n + j}|{n}|{n + j}|0|phase1", file=f)
         if "phase1only" not in args:
-            print(f"{i}|{n}|{n + i}|{n + i}|{n + i}|0", file=f)
+            print(f"{i}|{n}|{n + j}|{n + j}|{n + j}|0", file=f)
 '''
 
 
@@ -46,7 +50,28 @@ class AbstractRunTests(unittest.TestCase):
                           ["6.1", "2", "2", "2", "0"],
                           ["6.2", N, N, N, N],
                           ["2016.a", N, N, N, N],     # not a small group
+                          ["2016.c", N, N, N, N],     # one with a permutation rep
                       ])
+        # A stand-in for lmfdb-lite: 2016.c has a permutation representation
+        # (generators of rank 1 and 3 in degree 3), and so has 6.2 (rank 27 in
+        # degree 5, the intransitive C6 = <(1,2)(3,4,5)>); 2016.a has none.
+        self.fake_lmf = os.path.join(self.d, "fake_lmf")
+        os.mkdir(self.fake_lmf)
+        with open(os.path.join(self.fake_lmf, "lmf.py"), "w") as f:
+            f.write(textwrap.dedent("""\
+                import os
+                class _Table:
+                    def search(self, query, projection):
+                        with open(os.environ["ARGV_LOG"], "a") as log:
+                            print("LMFDB " + ",".join(query["label"]["$in"]), file=log)
+                        reps = {"2016.a": {"PC": {}},
+                                "2016.c": {"Perm": {"d": 3, "gens": [1, 3]}},
+                                "6.2": {"Perm": {"d": 5, "gens": [27]}}}
+                        return [{"label": x, "representations": reps[x]}
+                                for x in query["label"]["$in"] if x in reps]
+                class db:
+                    gps_groups = _Table()
+            """))
 
     def run_parallel(self, *options):
         cmd = [sys.executable, os.path.join(rp.REPO_ROOT, "run_parallel.py"),
@@ -55,7 +80,9 @@ class AbstractRunTests(unittest.TestCase):
                "--chunk-size", "1", "--workdir", os.path.join(self.d, "scratch"),
                "--error-log", os.path.join(self.d, "errors"),
                "--mismatch-log", os.path.join(self.d, "mismatches"), *options]
-        return subprocess.run(cmd, env=dict(os.environ, ARGV_LOG=self.log),
+        env = dict(os.environ, ARGV_LOG=self.log,
+                   PYTHONPATH=os.pathsep.join([self.fake_lmf, os.environ.get("PYTHONPATH", "")]))
+        return subprocess.run(cmd, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, timeout=120)
 
@@ -71,9 +98,9 @@ class AbstractRunTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(self.rows(), [["4", "5", "5", "1"], ["4", "6", "6", "1"],
                                        ["2", "2", "2", "0"], ["6", "8", "8", "1"],
-                                       [N] * 4])
+                                       [N] * 4, [N] * 4])
         calls = self.magma_calls()
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 3)          # no LMFDB queries either
         self.assertTrue(all(c.endswith("compute_prp_abstract.m") for c in calls))
         self.assertEqual(sorted(c.split()[1] for c in calls), ["n:=4", "n:=4", "n:=6"])
 
@@ -81,6 +108,42 @@ class AbstractRunTests(unittest.TestCase):
         proc = self.run_parallel()
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertIn("Nothing to do", proc.stdout)
+
+    def test_lmfdb_perms(self):
+        proc = self.run_parallel("--lmfdb-perms")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(self.rows(), [["4", "5", "5", "1"], ["4", "6", "6", "1"],
+                                       ["2", "2", "2", "0"], ["6", "8", "8", "1"],
+                                       [N] * 4, ["2016", "2019", "2019", "1"]])
+        calls = self.magma_calls()
+        # The LMFDB is asked about exactly the groups to compute, ...
+        asked = [c for c in calls if c.startswith("LMFDB")]
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(sorted(asked[0].split()[1].split(",")),
+                         ["2016.a", "2016.c", "4.1", "4.2", "6.2"])
+        # ... and its representations are used for small groups too. Rank 1
+        # is (2,3) and rank 3 is (1,2,3), passed to Magma as images.
+        self.assertEqual(sorted(c for c in calls if c.startswith("PERM")),
+                         [f"PERM {rp.LETTER_OFFSET + 3}|3|1,3,2;2,3,1",
+                          "PERM 2|5|2,1,4,5,3"])
+        magma = [c for c in calls if c.endswith("compute_prp_abstract.m")]
+        self.assertEqual(sorted(c.split()[1] for c in magma),
+                         ["n:=2016", "n:=4", "n:=4", "n:=6"])
+
+        # Next time only 2016.a (no representation) is asked about, and skipped.
+        proc = self.run_parallel("--lmfdb-perms")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("Nothing to do", proc.stdout)
+        self.assertIn("LMFDB 2016.a", self.magma_calls())
+
+    def test_lmfdb_perms_verify(self):
+        # --verify recomputes 6.1 from the LMFDB data; the stub's b_T = 7
+        # differs from the stored 2, so it is reported and nothing is written.
+        proc = self.run_parallel("--lmfdb-perms", "--verify", "--orders", "6")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("[MISMATCH] 6.1", proc.stdout)
+        self.assertIn("LMFDB 6.1,6.2", self.magma_calls())
+        self.assertEqual(self.rows()[2:4], [["2", "2", "2", "0"], [N] * 4])
 
     def test_orders_and_phase1_only(self):
         proc = self.run_parallel("--orders", "6", "--phase1-only")

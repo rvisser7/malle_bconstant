@@ -100,11 +100,44 @@ SmallGroupForPrp := function(n, i)
     return P;
 end function;
 
+// Explicit permutation representations from the LMFDB, written by
+// run_parallel.py --abstract --lmfdb-perms. One line per group,
+//
+//     index|degree|images of generator 1;images of generator 2;...
+//
+// where the index is the SmallGroup id for a label n.i and 10^12 + k for a
+// label such as 2888.m (whose suffix is the k-th of a, ..., z, aa, ab, ...).
+ReadPermReps := function(path)
+    A := AssociativeArray(Integers());
+    for ln in Split(Read(path), "\n") do
+        if #ln eq 0 then continue; end if;
+        fields := Split(ln, "|");
+        if #fields ne 3 then error "bad permutation representation line: " cat ln; end if;
+        A[StringToInteger(fields[1])] := < StringToInteger(fields[2]),
+            [ [ StringToInteger(x) : x in Split(g, ",") ] : g in Split(fields[3], ";") ] >;
+    end for;
+    return A;
+end function;
+
+// The group of order n given by R = < degree, images of the generators >.
+// It need not be transitive: the prp b-constants depend only on the abstract
+// group. ("rep" is a reserved word in Magma.)
+PermRepForPrp := function(n, R)
+    S := Sym(R[1]);
+    G := sub< S | [ S ! g : g in R[2] ] >;
+    if #G ne n then
+        error Sprintf("the permutation representation has order %o, not %o", #G, n);
+    end if;
+    return G;
+end function;
+
 // SmallGroups := true reads n as a group ORDER and each index as a
 // SmallGroup id, so the group is SmallGroup(n, i) and its label is n.i.
-// Only for the prp ordering (compute_prp_abstract.m).
+// Only for the prp ordering (compute_prp_abstract.m). A group with an entry
+// in PermReps (see ReadPermReps) is built from that representation instead.
 ComputeIndices := procedure(n, indices, outfile : KnownLowers := false,
-                             Phase1Only := false, SmallGroups := false)
+                             Phase1Only := false, SmallGroups := false,
+                             PermReps := AssociativeArray(Integers()))
     sep := SmallGroups select "." else "T";
     Write(outfile, "index|b_M|b_T|BW_lower_split|BW_upper_local|seconds" : Overwrite := true);
     for i in indices do
@@ -113,8 +146,13 @@ ComputeIndices := procedure(n, indices, outfile : KnownLowers := false,
         finished := false;
         msg := "";
         try
-            G := SmallGroups select SmallGroupForPrp(n, i)
-                             else TransitiveGroup(n, i);
+            if IsDefined(PermReps, i) then
+                G := PermRepForPrp(n, PermReps[i]);
+            elif SmallGroups then
+                G := SmallGroupForPrp(n, i);
+            else
+                G := TransitiveGroup(n, i);
+            end if;
             d, a, nSmin, nPairs, bM, bT, evaluated_pairs := EvaluatePairs(G);
             Write(outfile, Sprintf("%o|%o|%o|%o|%o|%o|phase1", i, bM, bT, bM, bT,
                                    Round(Cputime(t0))));

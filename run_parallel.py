@@ -64,6 +64,15 @@ is magma/compute_prp_abstract.m.  Everything else works as above, e.g.
     python3 run_parallel.py --abstract --orders 1-100 --phase1-only
     python3 run_parallel.py --abstract --retry-unresolved
 
+With --lmfdb-perms every group to compute is first looked up in the LMFDB
+(gps_groups.representations, so lmfdb-lite must be importable). A group with a
+"Perm" representation there is built from it, which is usually of much smaller
+degree than the regular representation; this is also how groups with labels
+such as 2888.m, which are not in the small groups database, get computed.
+Together with --verify it checks the stored values against that representation.
+
+    PYTHONPATH=~/sage-extra sage -python run_parallel.py --abstract --lmfdb-perms
+
 All of the mathematics lives in magma/ -- see magma/README.md. This script
 knows only two things about it: how to invoke an entry point, and how to turn
 (b_M, b_T, BW_lower, BW_upper) into four column values.
@@ -79,6 +88,7 @@ import subprocess
 import random
 import tempfile
 import time
+import math
 import contextlib
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
@@ -323,9 +333,73 @@ def abstract_label_key(label):
     return (int(n), 1, len(rest), rest)
 
 
+# Abstract groups with labels such as 2888.m are not in the small groups
+# database. They get the index LETTER_OFFSET + k, where the suffix is the k-th
+# string in the order a, ..., z, aa, ab, ... (bijective base 26), so they never
+# collide with SmallGroup ids.
+LETTER_OFFSET = 10**12
+
+
+def letters_to_index(s):
+    k = 0
+    for ch in s:
+        k = 26 * k + (ord(ch) - ord("a") + 1)
+    return LETTER_OFFSET + k
+
+
+def index_to_letters(i):
+    k, out = i - LETTER_OFFSET, ""
+    while k > 0:
+        k, r = divmod(k - 1, 26)
+        out = chr(ord("a") + r) + out
+    return out
+
+
 def label_index(label):
-    """'12T7' -> 7, and for an abstract group '96.3' -> 3."""
-    return int(re.split(r"[T.]", label, maxsplit=1)[1])
+    """'12T7' -> 7; for an abstract group '96.3' -> 3, and '2888.m' ->
+    LETTER_OFFSET + 13."""
+    rest = re.split(r"[T.]", label, maxsplit=1)[1]
+    return int(rest) if rest.isdigit() else letters_to_index(rest)
+
+
+def perm_from_rank(d, r):
+    """The permutation of 1..d (as its list of images) with lexicographic rank
+    r, counted from 0.  This is how the LMFDB stores permutations: Sage's
+    Permutations(d).unrank(r)."""
+    items, images, f = list(range(1, d + 1)), [], math.factorial(d)
+    if not 0 <= r < f:
+        raise ValueError(f"rank {r} out of range for degree {d}")
+    for k in range(d, 0, -1):
+        f //= k
+        q, r = divmod(r, f)
+        images.append(items.pop(q))
+    return images
+
+
+def fetch_lmfdb_perm_reps(labels, batch=1000):
+    """{label: (degree, [ranks of the generators])} for those of these labels
+    that have a "Perm" entry in the LMFDB's gps_groups.representations, e.g.
+    2888.m -> (38, [42439151261182131693247590942013928576130599, ...]).
+    Each rank decodes with perm_from_rank."""
+    try:
+        from lmf import db                     # lmfdb-lite
+    except ImportError:
+        from lmfdb import db                   # the full lmfdb
+    labels, reps = list(labels), {}
+    for k in range(0, len(labels), batch):
+        for r in db.gps_groups.search({"label": {"$in": labels[k:k + batch]}},
+                                      projection=["label", "representations"]):
+            perm = (r.get("representations") or {}).get("Perm")
+            if perm and perm.get("gens"):
+                d = int(perm["d"])
+                gens = [int(g) for g in perm["gens"]]
+                for g in gens:
+                    perm_from_rank(d, g)       # checks that g is a valid rank
+                reps[r["label"]] = (d, gens)
+        if len(labels) > batch:
+            print(f"[perm] asked the LMFDB for {min(k + batch, len(labels))} "
+                  f"of {len(labels)} groups", flush=True)
+    return reps
 
 
 def needs_compute(row, sentinel_off):
@@ -610,7 +684,7 @@ def run_chunk(args):
     with it).
     """
     (n, indices, workdir, magma, entry, magma_dir, timeout, known_lowers,
-     memlimit, phase1_only) = args
+     memlimit, phase1_only, perm_reps) = args
     tag = f"{n}_{indices[0]}_{indices[-1]}_{len(indices)}"
     idxfile = os.path.join(workdir, f"idx_{tag}.txt")
     outfile = os.path.join(workdir, f"out_{tag}.txt")
@@ -626,6 +700,16 @@ def run_chunk(args):
             for i, bw, bM, bT in known_lowers:
                 fh.write(f"{i}|{bw}|{bM}|{bT}\n")
 
+    # Explicit permutation representations (--abstract), one line per group:
+    # index|degree|images of generator 1;images of generator 2;...
+    permfile = None
+    if perm_reps:
+        permfile = os.path.join(workdir, f"perm_{tag}.txt")
+        with open(permfile, "w", encoding="utf-8") as fh:
+            for i, (d, ranks) in perm_reps:
+                gens = ";".join(",".join(map(str, perm_from_rank(d, r))) for r in ranks)
+                fh.write(f"{i}|{d}|{gens}\n")
+
     # cwd = magma/ so that the `load "lib/..."` lines in the entry point
     # resolve.  idxfile/outfile are absolute, so they are unaffected.
     #
@@ -637,6 +721,8 @@ def run_chunk(args):
            f"idxfile:={idxfile}", f"outfile:={outfile}"]
     if knownlowerfile is not None:
         cmd.append(f"knownlowerfile:={knownlowerfile}")
+    if permfile is not None:
+        cmd.append(f"permfile:={permfile}")
     if memlimit:
         cmd.append(f"memlimit:={int(memlimit * 2**30)}")
     if phase1_only:
@@ -724,6 +810,12 @@ def main():
                     help="degrees to process, e.g. '1-47:32' = 1..47 except 32, "
                          "or '12,16,18' (default 1-47).  With --abstract these "
                          "are group orders (default: every order in the file)")
+    ap.add_argument("--lmfdb-perms", action="store_true",
+                    help="with --abstract: build each group from the permutation "
+                         "representation stored in the LMFDB, where there is "
+                         "one (gps_groups.representations, fetched at start with "
+                         "lmfdb-lite or lmfdb); this also computes groups that "
+                         "are not in the small groups database, such as 2888.m")
     ap.add_argument("--abstract", action="store_true",
                     help="abstract groups SmallGroup(n, i) in data/abstract/data.txt "
                          "instead of transitive groups: prp ordering only, and "
@@ -837,6 +929,8 @@ def main():
                           "are found (default: <repo>/bconstant_mismatches.log)")
     args = ap.parse_args()
 
+    if args.lmfdb_perms and not args.abstract:
+        ap.error("--lmfdb-perms goes with --abstract")
     if args.abstract:
         if args.ordering == "disc":
             ap.error("--abstract is for the prp ordering only: disc b-constants "
@@ -854,6 +948,8 @@ def main():
         columns, sep, kind = COLUMNS, "T", "degree"
 
     def lab(n, i):
+        if args.abstract and i > LETTER_OFFSET:
+            return f"{n}.{index_to_letters(i)}"
         return f"{n}{sep}{i}"
 
     if args.flush_every is None:
@@ -882,7 +978,8 @@ def main():
             only_labels = {ln.split("#", 1)[0].strip() for ln in fh}
         only_labels.discard("")
         bad = sorted(x for x in only_labels
-                     if not re.fullmatch(rf"[1-9][0-9]*{re.escape(sep)}[1-9][0-9]*", x))
+                     if not re.fullmatch(rf"[1-9][0-9]*{re.escape(sep)}[1-9][0-9]*"
+                                         + (r"|[1-9][0-9]*\.[a-z]+" if args.abstract else ""), x))
         if bad:
             ap.error(f"malformed group label(s): {bad[:5]}")
     only_status = None
@@ -907,15 +1004,17 @@ def main():
 
     # --abstract: all orders share one file, read here once and split by order
     abstract_rows = {}
+    perm_reps = {}
     if args.abstract:
         path = os.path.join(args.data_dir, args.name)
         if not os.path.exists(path):
             sys.exit(f"error: {path} not found")
         header, types, rows = read_data(path, columns)
         # Labels such as 2016.a are not in the small groups database, so
-        # Magma cannot build these groups: their rows are left as they are.
+        # Magma can only build these groups from a permutation representation
+        # (--lmfdb-perms); without it their rows are left as they are.
         for r in rows:
-            if is_small_group_label(r[0]):
+            if is_small_group_label(r[0]) or args.lmfdb_perms:
                 abstract_rows.setdefault(int(r[0].split(".")[0]), []).append(r)
         if args.degrees is None:
             args.degrees = ",".join(map(str, sorted(abstract_rows)))
@@ -1005,6 +1104,24 @@ def main():
         for c in chunked(targets, args.chunk_size):
             tasks.append((n, c))
 
+    if args.lmfdb_perms and tasks:
+        # Ask the LMFDB about exactly the groups this run computes. Those
+        # with a "Perm" representation are built from it; the others are built
+        # from SmallGroup(n, i), or skipped for labels such as 2016.a.
+        wanted = [lab(n, i) for n, c in tasks for i in c]
+        print(f"[perm] fetching LMFDB permutation representations of "
+              f"{len(wanted)} groups", flush=True)
+        perm_reps = fetch_lmfdb_perm_reps(wanted)
+        no_rep = [x for x in wanted
+                  if x not in perm_reps and not is_small_group_label(x)]
+        print(f"[perm] {len(perm_reps)} of them have one"
+              + (f"; {len(no_rep)} groups such as {no_rep[0]} have none and "
+                 f"are not in the small groups database, so they are skipped"
+                 if no_rep else ""))
+        no_rep = set(no_rep)
+        tasks = [(n, [i for i in c if lab(n, i) not in no_rep]) for n, c in tasks]
+        tasks = [(n, c) for n, c in tasks if c]
+
     unknown_labels = []
     if only_labels is not None:
         wanted = {x for x in only_labels
@@ -1061,8 +1178,14 @@ def main():
             rows.append((i, bw, wbM, wbT))
         return rows
 
+    def perm_rep_rows(n, chunk):
+        if not args.abstract:
+            return []
+        return [(i, perm_reps[lab(n, i)]) for i in chunk if lab(n, i) in perm_reps]
+
     payloads = [(n, c, workdir, args.magma, entry, args.magma_dir, args.timeout,
-                 known_lower_rows(n, c), args.memlimit_gb, args.phase1_only)
+                 known_lower_rows(n, c), args.memlimit_gb, args.phase1_only,
+                 perm_rep_rows(n, c))
                 for (n, c) in tasks]
     done_chunks = defaultdict(int)
     n_failed = [0]                # so the first failure can be shown in full
@@ -1149,7 +1272,7 @@ def main():
                         for i in unfinished:
                             one_known = [r for r in p[7] if r[0] == i]
                             q = (n, [i], p[2], p[3], p[4], p[5], p[6], one_known,
-                                 p[8], p[9])
+                                 p[8], p[9], [r for r in p[10] if r[0] == i])
                             futs[ex.submit(run_chunk, q)] = q
                         expected[n] += len(unfinished)
                         print(f"[requ] {kind} {n}: {len(unfinished)} unfinished "

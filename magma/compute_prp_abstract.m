@@ -14,6 +14,10 @@
 // the magma/ directory (run_parallel.py sets cwd for you):
 //
 //     magma -b n:=96 idxfile:=idx.txt outfile:=out.txt compute_prp_abstract.m
+//
+// Groups that are not in the small groups database (labels such as 2888.m)
+// come with an explicit permutation representation in permfile:=path (see
+// ReadPermReps in lib/driver.m).
 
 load "lib/records.m";
 load "lib/splitting.m";
@@ -48,8 +52,11 @@ if assigned n then
     end if;
     p1only := false;
     if assigned phase1only then p1only := phase1only eq "1"; end if;
-    ComputeIndices(n_int, indices, out : Phase1Only := p1only, SmallGroups := true);
+    reps := AssociativeArray(Integers());
+    if assigned permfile then reps := ReadPermReps(permfile); end if;
+    ComputeIndices(n_int, indices, out : Phase1Only := p1only, SmallGroups := true,
+                   PermReps := reps);
 else
-    print "Error: no order. Use: magma -b n:=<order> [idxfile:=path] [outfile:=path] [memlimit:=bytes] [phase1only:=1] compute_prp_abstract.m";
+    print "Error: no order. Use: magma -b n:=<order> [idxfile:=path] [outfile:=path] [permfile:=path] [memlimit:=bytes] [phase1only:=1] compute_prp_abstract.m";
 end if;
 quit;
