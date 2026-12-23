@@ -34,12 +34,22 @@ Only the `verified_*.txt` files are read by `run_parallel.py` and
 
 Verification is incremental: a row already in `verified_*.txt` is reused when
 the same `(label, poly)` is still offered in `witnesses.txt`, so only new or
-edited witnesses are verified.  `ERROR` rows are always retried.  After a
-change to the verifier itself (`magma/lib/witness_body.m`) cached rows may be
-stale, so re-verify with `force:=1` (everything) or `recheck:=L1,L2,...`
-(just those labels), e.g.
+edited witnesses are verified.  `ERROR` rows are always retried.
 
+Every row records the *fingerprint* of the code that verified it (ordering,
+Magma version, a `cksum` of `magma/lib/` and both entry scripts, file
+format), and the file's first line the fingerprint of its latest run.  After
+a change to the code, cached rows are still reused, and
+`scripts/witnesses.py` lists them as OLD-CODE.  To re-verify them use
+`refresh_stale:=1` (rows from other code), `force:=1` (everything) or
+`recheck:=L1,L2,...` (just those labels), e.g.
+
+    magma -b refresh_stale:=1 verify_witnesses_disc.m
     magma -b recheck:=26T34,34T34 verify_witnesses_disc.m
+
+The verifier writes `<outfile>.partial` and renames it over `<outfile>` only
+when the whole run has finished, so an interrupted run (an error in the
+input, a crash, a memory kill) leaves the previous file untouched.
 
 ## What verification does
 
@@ -65,7 +75,8 @@ For each candidate the Magma script
 
 The reported `b_witness` is the MINIMUM of b over the survivors, which is a
 valid lower bound whichever survivor is the true pair. `exact` is 1 when all
-survivors have the same b.
+survivors have the same b.  When they do not, the quotient path with M = 1
+(below), which twists, is tried as well and the larger bound kept.
 
 **Limitation.** Cycle types cannot tell an element from its inverse, so
 phi and phi composed with inversion on B always survive together. For B of
@@ -102,18 +113,24 @@ The quotient path (implemented by `VerifyQuotientWitnessCore` in
      of G, each M_i/M_(i-1) an admissible split-tower layer of G/M_(i-1): a
      GAR layer, or complemented and nilpotent ([NSW 9.6.10]), or
      complemented of odd order with the mu(K) condition ([NSW 9.5.8]); and
-   * M is inside [G,G], so that the lifted G-field has no abelian
-     subextension beyond those of the G/M-field, and the intersection with
-     Q(mu_d) is still exactly F;
-3. for every isomorphism alpha : Gam -> G/M (a fixed one composed with all of
-   Aut(Gam)), takes the realised kernel q^-1(alpha(Gal(K~/F))), narrows phi
+   * each layer keeps the intersection with Q(mu_d) exactly F: it lies in
+     the derived subgroup of G/M_(i-1) (then the lifted field has no abelian
+     subextension beyond those of the field below), or it is complemented
+     and nilpotent (then a lift with the same intersection exists, by a
+     pullback argument; the proof is in `WitnessQuotientKernelOK`).  Until
+     Dec 2026 the verifier required M <= [G,G] instead, which implies the
+     first alternative for every layer;
+3. for every isomorphism alpha : Gam -> G/M (a fixed one composed with
+   automorphisms of Gam, one for each map they induce on Gam^ab; nothing in
+   steps 3 and 4 depends on more, since N0 contains [Gam,Gam] and every pi
+   has abelian image), takes the realised kernel q^-1(alpha(Gal(K~/F))), narrows phi
    with Frobenius cycle types transported by alpha, and records the minimum b
    over the survivors;
 4. reports the maximum over M and alpha. Each (M, alpha) is a genuine proper
    solution after lifting through M, so the maximum is a valid lower bound.
 
-Automorphisms of G/M need not lift to G, which is why step 3 runs over all of
-Aut(Gam) rather than one isomorphism: for G/M = C4:C4, for example, the
+Automorphisms of G/M need not lift to G, which is why step 3 runs over
+Aut(Gam) (through its image in Aut(Gam^ab)) rather than one isomorphism: for G/M = C4:C4, for example, the
 characteristic C4 x C2 subgroup gives a smaller b than the other two.
 
 The six degree-20 entries (20T105, 20T111, 20T386, 20T390, 20T396, 20T397,
@@ -132,12 +149,40 @@ should verify to b_witness = b_T.  They were found with
 `scripts/witness_search/` (see its README for the method and the local
 conditions that made the searches succeed).
 
+## Compositum witnesses
+
+A witness may be written as two coefficient vectors joined by `*`:
+
+    35T248|disc|[-8,8,...,-3,1]*[1,1,1,1,1]|LMFDB-14.2.4156382630830772224.3-x-Q(zeta5)|...
+
+The first vector defines a field L, the second a field F inside Q(mu_d) for
+the d of the target.  The witness is the compositum L.F.
+
+**Proposition.** Let C = Q(mu_d).  If the Galois closure L~ has group J and
+L~ cap C = Q, and F <= C has group B, then Gal(L~F/Q) = J x B and
+L~F cap C = F.  (Restriction identifies Gal(L~C/Q) with J x Gal(C/Q); L~F
+is the fixed field of 1 x Gal(C/F).)  If J is perfect, L~ cap C = Q holds
+automatically.
+
+`VerifyCompositumWitness` proves the Galois groups of the two factors only,
+checks L~ cap C = Q and F <= C once d is known, and runs the quotient
+verification below on G1 x G2 acting on the roots of both factors, with
+N0 = G1 x 1 and Frobenius matched factor by factor.  So no Galois group of
+degree deg(L) * deg(F) has to be proved (35T248 was offered as a degree-56
+polynomial, which never verified).
+
 ## Output format (`verified_*.txt`)
 
-    label|b_witness|identification_exact|b_M|b_T|survivors|source|poly
-    label|ERROR|message
+    # verifier <fingerprint of the latest run>
+    label|b_witness|identification_exact|b_M|b_T|survivors|source|poly|verifier|evidence
+    label|ERROR|message|poly
 
-Here `poly` is the canonical coefficient vector that was actually verified.
+Here `poly` is the canonical coefficient vector that was actually verified
+(`[..]*[..]` for a compositum), `verifier` the fingerprint of the code that
+verified the row, and `evidence` the verifier's description of the proof
+(direct or quotient, #M and the tower layers, [F:Q], survivors).  Rows
+written before Dec 2026 have neither of the last two columns, and ERROR rows
+then had no `poly`.
 When `witnesses.txt` is present beside the verified file, the Python loader
 checks that the same `(label, poly)` is still offered for the relevant ordering.
 Thus editing or removing a witness invalidates the old certificate instead of
@@ -150,7 +195,12 @@ both refuse a witness that disagrees.
 
 ## Using the results
 
-* `python3 scripts/witnesses.py --ordering prp` compares the verified
+* `python3 scripts/witnesses.py --ordering prp` first matches every
+  candidate in `witnesses.txt` against `verified_prp.txt`: PENDING (no
+  result row at all; run the verifier) and OLD-CODE (verified by code with
+  another fingerprint than the latest run; informational).  It exits 1 on a
+  CONFLICT, otherwise 2 if anything is PENDING, ERROR or missing from the
+  data files.  It then compares the verified
   witnesses with the data files and reports, per label: no gain (b_witness <=
   b_M), consistent, CONFLICT (b_witness above a stored exact b_W, or above
   b_T), settles (b_witness = b_T, so b_W = b_T), or raises the lower bound

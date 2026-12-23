@@ -12,7 +12,11 @@
 // polynomial) is still offered, so only new or edited witnesses are verified.
 //     magma -b force:=1 verify_witnesses_prp.m                  (verify everything again)
 //     magma -b recheck:=26T34,34T34 verify_witnesses_prp.m      (re-verify these labels)
-// Use force:=1 after changing the verifier itself (lib/witness_body.m).
+//     magma -b refresh_stale:=1 verify_witnesses_prp.m          (re-verify rows from other code)
+// Every row records the fingerprint of the code that verified it.  Rows from
+// older code are reused (and reported) unless refresh_stale:=1 is given.
+// The new file is written to <outfile>.partial and renamed over <outfile>
+// only when the run completes, so an interrupted run changes nothing.
 //
 // Defaults: ../data/witnesses/witnesses.txt -> ../data/witnesses/verified_prp.txt
 
@@ -42,5 +46,6 @@ rc := {};
 if assigned recheck then
     rc := { WitnessStrip(x) : x in Split(recheck, ",") };
 end if;
-VerifyWitnessFile(inf, outf, "prp" : Force := assigned force, Recheck := rc);
+VerifyWitnessFile(inf, outf, "prp" : Force := assigned force,
+                  RefreshStale := assigned refresh_stale, Recheck := rc);
 quit;

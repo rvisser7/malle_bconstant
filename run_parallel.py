@@ -543,7 +543,15 @@ def _iter_logical_lines(path):
 
 
 def _parse_witness_coeffs(text):
-    """Parse and validate a witness coefficient vector without executing it."""
+    """Parse and validate a witness coefficient vector without executing it.
+
+    A compositum witness "[c0,...]*[e0,...]" (see data/witnesses/README.md)
+    gives a pair of vectors; an ordinary witness a single vector."""
+    if "*" in text:
+        pieces = text.split("*")
+        if len(pieces) != 2:
+            raise ValueError("a compositum witness has exactly two factors")
+        return tuple(_parse_witness_coeffs(piece) for piece in pieces)
     try:
         value = ast.literal_eval(text)
     except (ValueError, SyntaxError):
@@ -623,7 +631,8 @@ def load_witnesses(path):
         parts = ln.split("|")
         label = parts[0]
         if len(parts) >= 2 and parts[1] == "ERROR":
-            errors[label].append("|".join(parts[2:]))
+            # label|ERROR|message (old) or label|ERROR|message|poly (format 2)
+            errors[label].append(parts[2] if len(parts) >= 3 else "")
             continue
         if len(parts) < 7:
             continue

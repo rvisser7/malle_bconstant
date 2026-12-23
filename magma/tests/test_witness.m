@@ -118,6 +118,82 @@ end try;
 printf "  unrelated residual group with F=Q rejected = %o\n", badresidual;
 if not badresidual then failures +:= 1; end if;
 
+// Automorphisms through Gam^ab: WitnessAutRepsAb must reach every induced
+// map on Gam^ab that the full list (mod inner) reaches, once each.
+for id in [ <16, 4>, <32, 17>, <24, 12>, <24, 3> ] do
+    Hp := SmallGroup(id[1], id[2]);
+    Gp := CosetImage(Hp, sub< Hp | Id(Hp) >);     // regular permutation group
+    Ab, qab := AbelianQuotient(Gp);
+    xs := [ Ab.i @@ qab : i in [1..Ngens(Ab)] ];
+    keyf := func< a | [ qab(a(x)) : x in xs ] >;
+    old := { keyf(a) : a in WitnessAutReps(Gp, WitnessAutList(Gp)) };
+    newl := WitnessAutRepsAb(Gp);
+    new := { keyf(a) : a in newl };
+    printf "  Aut via Gam^ab, order %o: %o maps (%o reps mod inner before)\n",
+           #Gp, #newl, #WitnessAutReps(Gp, WitnessAutList(Gp));
+    if new ne old or #newl ne #new then failures +:= 1; end if;
+end for;
+
+// Split nilpotent layer outside [G,G].  6T5 = C3 wr C2, d = 3.  Its
+// diagonal C3 is central, complemented and NOT inside [G,G], and the
+// quotient is S3.  x^3-2 has group S3 and contains Q(sqrt -3) = Q(mu_3), so
+// through G -> S3 it realises the C2 pair with F = Q(sqrt -3), b = 2 = b_T
+// (the same value as the 6T5 witness x^6-2x^3+4 above).  Before Dec 2026
+// this witness was rejected because M was not inside [G,G].
+b, exact, bM, bT, ns, why := VerifyResidualWitness("6T5", [-2,0,0,1]);
+printf "  6T5 from x^3-2 (M outside [G,G]): b=%o exact=%o b_M=%o b_T=%o (%o)\n",
+       b, exact, bM, bT, why;
+if <b, exact, bM, bT> ne <2, true, 1, 2> then failures +:= 1; end if;
+
+// Compositum witnesses: [c1]*[c2], L.F with F inside Q(mu_d).
+fac := WitnessParseFactors(" [16,20,0,0,0,1] * [3,0,1] ");
+printf "  compositum parser: %o -> %o\n", fac, WitnessFactorsString(fac);
+if fac ne [[16,20,0,0,0,1],[3,0,1]] or
+   WitnessFactorsString(fac) ne "[16,20,0,0,0,1]*[3,0,1]" then
+    failures +:= 1;
+end if;
+if WitnessFactorsString(WitnessParseFactors("[4,0,0,-2,0,0,1]")) ne "[4,0,0,-2,0,0,1]" then
+    failures +:= 1;
+end if;
+badparse := false;
+try
+    _ := WitnessParseFactors("[1,1]**[3,0,1]");
+catch err
+    badparse := true;
+end try;
+if not badparse then failures +:= 1; end if;
+
+// 10T11 = A5 x C2, d = 6 (disc).  L = x^5+20x+16 (A5, perfect), F = Q(sqrt -3).
+// The compositum path must agree with the ordinary verification of the
+// same field L.F, given by a degree-10 polynomial (PARI polcompositum,
+// polredbest).
+b1, e1, bM1, bT1, ns1, why1 := VerifyCompositumWitness("10T11", [[16,20,0,0,0,1],[3,0,1]]);
+b2, e2, bM2, bT2, ns2, why2 := VerifyAnyWitness("10T11",
+                                   [784,-1680,2480,-1280,260,-228,140,-20,5,-5,1]);
+printf "  10T11 compositum: b=%o b_M=%o b_T=%o (%o)\n", b1, bM1, bT1, why1;
+printf "  10T11 same field, degree 10: b=%o b_M=%o b_T=%o (%o)\n", b2, bM2, bT2, why2;
+if <b1, bM1, bT1> ne <b2, bM2, bT2> or b1 lt bM1 or b1 gt bT1 then failures +:= 1; end if;
+
+// x^3-2 contains Q(sqrt -3), so L cap Q(mu_6) != Q: must be rejected.
+raised := false;
+try
+    _ := VerifyCompositumWitness("10T11", [[-2,0,0,1],[3,0,1]]);
+catch err
+    raised := true;
+end try;
+printf "  compositum with L meeting Q(mu_d) rejected = %o\n", raised;
+if not raised then failures +:= 1; end if;
+
+// Q(sqrt 5) is not inside Q(mu_6): must be rejected.
+raised := false;
+try
+    _ := VerifyCompositumWitness("10T11", [[16,20,0,0,0,1],[-5,0,1]]);
+catch err
+    raised := true;
+end try;
+printf "  compositum with F outside Q(mu_d) rejected = %o\n", raised;
+if not raised then failures +:= 1; end if;
+
 if assigned slow then
     for c in [
         < "20T397", [111045689000000,-171736784000000,95714448000000,-18991071640000,
@@ -134,6 +210,11 @@ if assigned slow then
         printf "  %o residual: b=%o exact=%o b_M=%o b_T=%o (%o)\n", c[1], b, exact, bM, bT, why;
         if b ne c[3] or bT ne c[3] then failures +:= 1; end if;
     end for;
+    // 35T248: G/O_5(G) = C4 x 14T33, witness L.Q(zeta5) with L of degree 14.
+    b, exact, bM, bT, ns, why := VerifyCompositumWitness("35T248",
+        [[-8,8,-8,116,-220,348,-306,203,-49,-21,45,-27,13,-3,1], [1,1,1,1,1]]);
+    printf "  35T248 compositum: b=%o exact=%o b_M=%o b_T=%o (%o)\n", b, exact, bM, bT, why;
+    if <b, bM, bT> ne <2, 1, 2> then failures +:= 1; end if;
 else
     print "  (skipping the residual witnesses: slow; run with slow:=1)";
 end if;
