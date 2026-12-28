@@ -74,6 +74,7 @@ printf "test_abstract_prp: %o groups checked, %o failures, %o different brackets
 // representations of SmallGroup(6, 1) = S3, SmallGroup(6, 2) = C6 and
 // SmallGroup(4, 2) = C2^2, checked against the regular representation.
 permfile := "test_abstract_prp_perm.tmp";
+SetColumns(0);
 Write(permfile, "1000000000013|38|" cat
     "4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,1,2,3,33,32,31,30,29,28,27,26,25,24,23,22,21,20,38,37,36,35,34;" cat
     "20,35,31,27,23,38,34,30,26,22,37,33,29,25,21,36,32,28,24,19,5,10,15,1,6,11,16,2,7,12,17,3,8,13,18,4,9,14\n" cat
