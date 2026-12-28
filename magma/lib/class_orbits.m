@@ -206,7 +206,7 @@ ClassFormulaEntry := recformat<
 // powering by units mod d (exactly as for MakeClassOrbitCtx).
 // C, f : the cyclotomic group and its map to Integers(d), as in Gpiphi.
 MakeClassFormulaData := function(G, C, f, keepfn : UsePC := true)
-    if UsePC and IsSolvable(G) then
+    if UsePC and Type(G) ne GrpPC and IsSolvable(G) then
         W, iso := PCGroup(G);
         back := func< x | x @@ iso >;
     else
