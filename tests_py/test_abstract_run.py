@@ -156,6 +156,24 @@ class AbstractRunTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(self.rows()[3], ["6", "8", "8", "1"])
 
+    def test_order_ranges_visit_only_orders_in_the_file(self):
+        proc = self.run_parallel("--orders", "5-10^20", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertNotIn("[warn]", proc.stdout)
+        self.assertIn("[plan] order 6: 1/2 groups to compute", proc.stdout)
+        self.assertIn("1 groups would be computed", proc.stdout)
+        # An order named on its own that has no groups is still reported.
+        proc = self.run_parallel("--orders", "5,6", "--dry-run")
+        self.assertIn("[warn] order 5: no groups", proc.stdout)
+
+    def test_select_orders(self):
+        self.assertEqual(rp.parse_number("10^20"), 10 ** 20)
+        self.assertEqual(rp.select_orders("10^4-10^20,7:46112",
+                                          [5, 7, 10 ** 4, 46112, 46128, 10 ** 21]),
+                         ([7, 10 ** 4, 46128], []))
+        self.assertEqual(rp.select_orders("6,8,9", [6, 8]), ([6, 8], [9]))
+        self.assertEqual(rp.parse_degrees("1-5:3"), [1, 2, 4, 5])
+
     def test_labels_file(self):
         labels = os.path.join(self.d, "labels.txt")
         with open(labels, "w") as f:

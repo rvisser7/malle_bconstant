@@ -825,7 +825,9 @@ def main():
     ap.add_argument("--degrees", "--orders", dest="degrees", default=None,
                     help="degrees to process, e.g. '1-47:32' = 1..47 except 32, "
                          "or '12,16,18' (default 1-47).  With --abstract these "
-                         "are group orders (default: every order in the file)")
+                         "are group orders (default: every order in the file); "
+                         "a range then covers only the orders in the file, and "
+                         "may use powers, e.g. 10^4-10^20")
     ap.add_argument("--lmfdb-perms", action="store_true",
                     help="with --abstract: build each group from the permutation "
                          "representation stored in the LMFDB, where there is "
@@ -1032,10 +1034,19 @@ def main():
         for r in rows:
             if is_small_group_label(r[0]) or args.lmfdb_perms:
                 abstract_rows.setdefault(int(r[0].split(".")[0]), []).append(r)
-        if args.degrees is None:
-            args.degrees = ",".join(map(str, sorted(abstract_rows)))
 
-    degrees = parse_degrees(args.degrees)
+    missing_orders = []
+    if not args.abstract:
+        degrees = parse_degrees(args.degrees)
+    elif args.degrees is None:
+        degrees = sorted(abstract_rows)
+    else:
+        # Most orders in a range such as 10^4-10^5 have no group in the file:
+        # only the orders that do are visited.
+        degrees, missing_orders = select_orders(args.degrees, abstract_rows)
+    # One [plan] line per order would be thousands of lines with --abstract.
+    show_plan = not args.quiet and not (args.abstract and len(degrees) > 30)
+    n_complete = 0
 
     print(f"[cfg ] ordering={args.ordering}  columns={cfg['cols']}  "
           f"entry={entry_path}")
@@ -1045,13 +1056,12 @@ def main():
     shared_updates = {}
     tasks = []      # (n, chunk_indices)
     missing_files = []
+    for n in missing_orders:
+        print(f"[warn] order {n}: no groups in {path}, skipping")
+        missing_files.append(f"{path} (order {n})")
     known_labels = set()
     for n in degrees:
         if args.abstract:
-            if n not in abstract_rows:
-                print(f"[warn] order {n}: no groups in {path}, skipping")
-                missing_files.append(f"{path} (order {n})")
-                continue
             rows = abstract_rows[n]
         else:
             path = os.path.join(args.data_dir, args.name.format(n=n))
@@ -1079,11 +1089,11 @@ def main():
             if args.verify_sample is not None and args.verify_sample < len(targets):
                 targets = sorted(random.Random(args.seed + n)
                                  .sample(targets, args.verify_sample))
-                if not args.quiet:
+                if show_plan:
                     print(f"[plan] {kind} {n}: verifying a sample of "
                           f"{len(targets)}/{len(rows)} groups")
             else:
-                if not args.quiet:
+                if show_plan:
                     print(f"[plan] {kind} {n}: verifying all {len(targets)} groups")
         else:
             fresh = [label_index(r[0]) for r in rows
@@ -1095,10 +1105,11 @@ def main():
                          and is_unresolved(r, wang_off)]
             targets = sorted(set(fresh) | set(retry))
             if not targets:
-                if not args.quiet:
+                n_complete += 1
+                if show_plan:
                     print(f"[skip] {kind} {n}: complete ({len(rows)} groups)")
                 continue
-            if not args.quiet:
+            if show_plan:
                 extra = f" ({len(retry)} of them unresolved b_W)" if retry else ""
                 print(f"[plan] {kind} {n}: {len(targets)}/{len(rows)} groups "
                       f"to compute{extra}")
@@ -1111,7 +1122,7 @@ def main():
         if only_status is not None:
             targets = [i for i in targets
                        if idx_to_row[i][status_off] in only_status]
-            if not args.quiet:
+            if show_plan:
                 print(f"[plan] {kind} {n}: {len(targets)} groups with stored "
                       f"status in {sorted(only_status)}")
             if not targets:
@@ -1119,6 +1130,12 @@ def main():
 
         for c in chunked(targets, args.chunk_size):
             tasks.append((n, c))
+
+    if not args.quiet and not show_plan:
+        print(f"[plan] {sum(len(c) for _, c in tasks)} groups to "
+              f"{'verify' if args.verify else 'compute'} in "
+              f"{len({n for n, _ in tasks})} of the {len(degrees)} selected orders"
+              f" ({n_complete} of them complete)")
 
     if args.lmfdb_perms and tasks:
         # Ask the LMFDB about exactly the groups this run computes. Those
@@ -1140,9 +1157,10 @@ def main():
 
     unknown_labels = []
     if only_labels is not None:
+        selected = set(degrees)
         wanted = {x for x in only_labels
                   if x.split(sep, 1)[0].isdigit()
-                  and int(x.split(sep, 1)[0]) in degrees}
+                  and int(x.split(sep, 1)[0]) in selected}
         unknown_labels = sorted(wanted - known_labels)
         for x in unknown_labels:
             print(f"[warn] {x} (from {args.labels_file}) is not in any "
@@ -1503,21 +1521,59 @@ def chunked(seq, size):
         yield seq[i:i + size]
 
 
-def parse_degrees(spec):
-    """'1-47:32' -> [1..47] minus {32}; '12,16,18' -> [12,16,18]."""
+def parse_number(x):
+    """'1500' -> 1500; also powers such as '10^20' or '2^10'."""
+    x = x.strip()
+    if "^" in x:
+        base, exp = x.split("^")
+        return int(base) ** int(exp)
+    return int(x)
+
+
+def parse_order_spec(spec):
+    """'1-47:32' -> ([(1, 47)], [], {32}); '12,16,18' -> ([], [12, 16, 18],
+    set()). Returns (ranges, single numbers, excluded numbers)."""
     spec, _, excl = spec.partition(":")
-    excluded = {int(x) for x in excl.split(",") if x.strip()} if excl else set()
-    out = []
+    excluded = {parse_number(x) for x in excl.split(",") if x.strip()}
+    ranges, singles = [], []
     for part in spec.split(","):
         part = part.strip()
         if not part:
             continue
         if "-" in part:
             a, b = part.split("-")
-            out.extend(range(int(a), int(b) + 1))
+            ranges.append((parse_number(a), parse_number(b)))
         else:
-            out.append(int(part))
+            singles.append(parse_number(part))
+    return ranges, singles, excluded
+
+
+def parse_degrees(spec):
+    """'1-47:32' -> [1..47] minus {32}; '12,16,18' -> [12,16,18]."""
+    excluded = parse_order_spec(spec)[2]
+    out = []
+    for part in spec.partition(":")[0].split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-")
+            out.extend(range(parse_number(a), parse_number(b) + 1))
+        elif part:
+            out.append(parse_number(part))
     return [d for d in dict.fromkeys(out) if d not in excluded]
+
+
+def select_orders(spec, available):
+    """The orders in `available` (the orders that occur in the abstract data
+    file) that the spec asks for, in increasing order, and the orders the
+    spec names one by one that are not available. A range such as 10^4-10^20
+    is matched against the file, never stepped through."""
+    ranges, singles, excluded = parse_order_spec(spec)
+    wanted = set(singles)
+    picked = [n for n in sorted(available)
+              if n not in excluded
+              and (n in wanted or any(a <= n <= b for a, b in ranges))]
+    missing = sorted(n for n in wanted - set(available) if n not in excluded)
+    return picked, missing
 
 
 if __name__ == "__main__":
