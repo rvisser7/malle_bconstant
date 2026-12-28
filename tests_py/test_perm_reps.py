@@ -1,3 +1,5 @@
+import json
+import math
 import sys
 import types
 import unittest
@@ -61,6 +63,44 @@ class FetchTests(unittest.TestCase):
             reps = rp.fetch_lmfdb_perm_reps(["2888.m", "2888.n"])
         self.assertEqual(asked, ["2888.m", "2888.n"])
         self.assertEqual(reps, {"2888.m": (38, PERM_2888_M["gens"])})
+
+    def test_fetch_large_degree(self):
+        # In degree 2000 a rank has up to 5736 digits, more than Python's default
+        # limit of 4300 for int <-> str conversion. psycodict decodes the
+        # representations column with json.loads, which hits that limit.
+        d = 2000
+        cycle = list(range(2, d + 1)) + [1]            # (1,2,...,2000)
+        swap = [2, 1] + list(range(3, d + 1))          # (1,2)
+        ranks = [rank_of(cycle), rank_of(swap)]
+        self.assertEqual([rp.perm_from_rank(d, r) for r in ranks], [cycle, swap])
+        if not hasattr(sys, "set_int_max_str_digits"):
+            self.skipTest("this Python has no limit on integer string conversion")
+        old = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(0)
+        text = '{"Perm": {"d": %d, "gens": [%s]}}' % (d, ",".join(map(str, ranks)))
+        sys.set_int_max_str_digits(4300)               # the default
+        try:
+            class Table:
+                def search(self, query, projection):
+                    return [{"label": "2000.x", "representations": json.loads(text)}]
+
+            fake = types.ModuleType("lmf")
+            fake.db = types.SimpleNamespace(gps_groups=Table())
+            with mock.patch.dict(sys.modules, {"lmf": fake}):
+                reps = rp.fetch_lmfdb_perm_reps(["2000.x"])
+            self.assertEqual(reps, {"2000.x": (d, ranks)})
+        finally:
+            sys.set_int_max_str_digits(old)
+
+
+def rank_of(images):
+    """The lexicographic rank of a permutation, the inverse of perm_from_rank."""
+    items, r = sorted(images), 0
+    for k, x in enumerate(images):
+        q = items.index(x)
+        r += q * math.factorial(len(images) - 1 - k)
+        items.pop(q)
+    return r
 
 
 if __name__ == "__main__":

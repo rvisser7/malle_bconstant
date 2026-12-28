@@ -385,6 +385,13 @@ def fetch_lmfdb_perm_reps(labels, batch=1000):
         from lmf import db                     # lmfdb-lite
     except ImportError:
         from lmfdb import db                   # the full lmfdb
+    # A rank in degree d has about log10(d!) digits, which passes Python's
+    # default limit of 4300 digits for int <-> str conversion (Python 3.11,
+    # and 3.10.7 on) from degree 1600 or so: json.loads inside psycodict and
+    # int() would then raise "Exceeds the limit (4300) for integer string
+    # conversion". Lift the limit for this process.
+    if hasattr(sys, "set_int_max_str_digits"):
+        sys.set_int_max_str_digits(0)
     labels, reps = list(labels), {}
     for k in range(0, len(labels), batch):
         for r in db.gps_groups.search({"label": {"$in": labels[k:k + batch]}},
