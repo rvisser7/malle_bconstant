@@ -73,6 +73,11 @@ Together with --verify it checks the stored values against that representation.
 
     PYTHONPATH=~/sage-extra sage -python run_parallel.py --abstract --lmfdb-perms
 
+--lmfdb-pc does the same with the LMFDB's polycyclic presentations ("PC"),
+which also exist for many solvable groups without a permutation
+representation there, e.g. 10692.a; Magma then computes with the pc group
+itself.  With both flags a group's permutation representation is preferred.
+
 All of the mathematics lives in magma/ -- see magma/README.md. This script
 knows only two things about it: how to invoke an entry point, and how to turn
 (b_M, b_T, BW_lower, BW_upper) into four column values.
@@ -376,26 +381,44 @@ def perm_from_rank(d, r):
     return images
 
 
-def fetch_lmfdb_perm_reps(labels, batch=1000):
-    """{label: (degree, [ranks of the generators])} for those of these labels
-    that have a "Perm" entry in the LMFDB's gps_groups.representations, e.g.
-    2888.m -> (38, [42439151261182131693247590942013928576130599, ...]).
-    Each rank decodes with perm_from_rank."""
+def fetch_lmfdb_reps(labels, perm=True, pc=False, batch=1000):
+    """{label: representation} for those of these labels that have a usable
+    entry in the LMFDB's gps_groups.representations:
+
+      ("perm", degree, [ranks of the generators])   from "Perm" (if perm), e.g.
+          2888.m -> ("perm", 38, [42439151261182131693247590942013928576130599, ...]);
+          each rank decodes with perm_from_rank;
+      ("pc", [integers])                            from "PC" (if pc): its
+          "pres" list, which Magma reads with PCGroup, e.g.
+          10692.a -> ("pc", [8, -2, -11, -2, -3, -3, -3, -3, -3, 16, 2642, ...]).
+
+    With both, a group that has both gets its permutation representation."""
     try:
         from lmf import db                     # lmfdb-lite
     except ImportError:
         from lmfdb import db                   # the full lmfdb
+    # A rank in degree d has about log10(d!) digits, which passes Python's
+    # default limit of 4300 digits for int <-> str conversion (Python 3.11,
+    # and 3.10.7 on) from degree 1600 or so: json.loads inside psycodict and
+    # int() would then raise "Exceeds the limit (4300) for integer string
+    # conversion". Lift the limit for this process.
+    if hasattr(sys, "set_int_max_str_digits"):
+        sys.set_int_max_str_digits(0)
     labels, reps = list(labels), {}
     for k in range(0, len(labels), batch):
         for r in db.gps_groups.search({"label": {"$in": labels[k:k + batch]}},
                                       projection=["label", "representations"]):
-            perm = (r.get("representations") or {}).get("Perm")
-            if perm and perm.get("gens"):
-                d = int(perm["d"])
-                gens = [int(g) for g in perm["gens"]]
+            representations = r.get("representations") or {}
+            p = representations.get("Perm")
+            q = representations.get("PC")
+            if perm and p and p.get("gens"):
+                d = int(p["d"])
+                gens = [int(g) for g in p["gens"]]
                 for g in gens:
                     perm_from_rank(d, g)       # checks that g is a valid rank
-                reps[r["label"]] = (d, gens)
+                reps[r["label"]] = ("perm", d, gens)
+            elif pc and q and q.get("pres"):
+                reps[r["label"]] = ("pc", [int(x) for x in q["pres"]])
         if len(labels) > batch:
             print(f"[perm] asked the LMFDB for {min(k + batch, len(labels))} "
                   f"of {len(labels)} groups", flush=True)
@@ -709,15 +732,21 @@ def run_chunk(args):
             for i, bw, bM, bT in known_lowers:
                 fh.write(f"{i}|{bw}|{bM}|{bT}\n")
 
-    # Explicit permutation representations (--abstract), one line per group:
-    # index|degree|images of generator 1;images of generator 2;...
+    # Representations from the LMFDB (--abstract), one line per group:
+    #     index|degree|images of generator 1;images of generator 2;...
+    #     index|pc|the integers of a pc presentation, for PCGroup
     permfile = None
     if perm_reps:
         permfile = os.path.join(workdir, f"perm_{tag}.txt")
         with open(permfile, "w", encoding="utf-8") as fh:
-            for i, (d, ranks) in perm_reps:
-                gens = ";".join(",".join(map(str, perm_from_rank(d, r))) for r in ranks)
-                fh.write(f"{i}|{d}|{gens}\n")
+            for i, rep in perm_reps:
+                if rep[0] == "pc":
+                    fh.write(f"{i}|pc|{','.join(map(str, rep[1]))}\n")
+                else:
+                    _, d, ranks = rep
+                    gens = ";".join(",".join(map(str, perm_from_rank(d, r)))
+                                    for r in ranks)
+                    fh.write(f"{i}|{d}|{gens}\n")
 
     # cwd = magma/ so that the `load "lib/..."` lines in the entry point
     # resolve.  idxfile/outfile are absolute, so they are unaffected.
@@ -818,13 +847,21 @@ def main():
     ap.add_argument("--degrees", "--orders", dest="degrees", default=None,
                     help="degrees to process, e.g. '1-47:32' = 1..47 except 32, "
                          "or '12,16,18' (default 1-47).  With --abstract these "
-                         "are group orders (default: every order in the file)")
+                         "are group orders (default: every order in the file); "
+                         "a range then covers only the orders in the file, and "
+                         "may use powers, e.g. 10^4-10^20")
     ap.add_argument("--lmfdb-perms", action="store_true",
                     help="with --abstract: build each group from the permutation "
                          "representation stored in the LMFDB, where there is "
                          "one (gps_groups.representations, fetched at start with "
                          "lmfdb-lite or lmfdb); this also computes groups that "
                          "are not in the small groups database, such as 2888.m")
+    ap.add_argument("--lmfdb-pc", action="store_true",
+                    help="with --abstract: build each group from the pc "
+                         "presentation stored in the LMFDB, where there is one "
+                         "(and, with --lmfdb-perms too, no permutation "
+                         "representation); Magma then works with the GrpPC "
+                         "directly, e.g. for 10692.a")
     ap.add_argument("--abstract", action="store_true",
                     help="abstract groups SmallGroup(n, i) in data/abstract/data.txt "
                          "instead of transitive groups: prp ordering only, and "
@@ -938,8 +975,9 @@ def main():
                           "are found (default: <repo>/bconstant_mismatches.log)")
     args = ap.parse_args()
 
-    if args.lmfdb_perms and not args.abstract:
-        ap.error("--lmfdb-perms goes with --abstract")
+    if (args.lmfdb_perms or args.lmfdb_pc) and not args.abstract:
+        ap.error("--lmfdb-perms and --lmfdb-pc go with --abstract")
+    use_lmfdb = args.lmfdb_perms or args.lmfdb_pc
     if args.abstract:
         if args.ordering == "disc":
             ap.error("--abstract is for the prp ordering only: disc b-constants "
@@ -1020,15 +1058,25 @@ def main():
             sys.exit(f"error: {path} not found")
         header, types, rows = read_data(path, columns)
         # Labels such as 2016.a are not in the small groups database, so
-        # Magma can only build these groups from a permutation representation
-        # (--lmfdb-perms); without it their rows are left as they are.
+        # Magma can only build these groups from a representation in the
+        # LMFDB (--lmfdb-perms, --lmfdb-pc); without one their rows are left
+        # as they are.
         for r in rows:
-            if is_small_group_label(r[0]) or args.lmfdb_perms:
+            if is_small_group_label(r[0]) or use_lmfdb:
                 abstract_rows.setdefault(int(r[0].split(".")[0]), []).append(r)
-        if args.degrees is None:
-            args.degrees = ",".join(map(str, sorted(abstract_rows)))
 
-    degrees = parse_degrees(args.degrees)
+    missing_orders = []
+    if not args.abstract:
+        degrees = parse_degrees(args.degrees)
+    elif args.degrees is None:
+        degrees = sorted(abstract_rows)
+    else:
+        # Most orders in a range such as 10^4-10^5 have no group in the file:
+        # only the orders that do are visited.
+        degrees, missing_orders = select_orders(args.degrees, abstract_rows)
+    # One [plan] line per order would be thousands of lines with --abstract.
+    show_plan = not args.quiet and not (args.abstract and len(degrees) > 30)
+    n_complete = 0
 
     print(f"[cfg ] ordering={args.ordering}  columns={cfg['cols']}  "
           f"entry={entry_path}")
@@ -1038,13 +1086,12 @@ def main():
     shared_updates = {}
     tasks = []      # (n, chunk_indices)
     missing_files = []
+    for n in missing_orders:
+        print(f"[warn] order {n}: no groups in {path}, skipping")
+        missing_files.append(f"{path} (order {n})")
     known_labels = set()
     for n in degrees:
         if args.abstract:
-            if n not in abstract_rows:
-                print(f"[warn] order {n}: no groups in {path}, skipping")
-                missing_files.append(f"{path} (order {n})")
-                continue
             rows = abstract_rows[n]
         else:
             path = os.path.join(args.data_dir, args.name.format(n=n))
@@ -1072,11 +1119,11 @@ def main():
             if args.verify_sample is not None and args.verify_sample < len(targets):
                 targets = sorted(random.Random(args.seed + n)
                                  .sample(targets, args.verify_sample))
-                if not args.quiet:
+                if show_plan:
                     print(f"[plan] {kind} {n}: verifying a sample of "
                           f"{len(targets)}/{len(rows)} groups")
             else:
-                if not args.quiet:
+                if show_plan:
                     print(f"[plan] {kind} {n}: verifying all {len(targets)} groups")
         else:
             fresh = [label_index(r[0]) for r in rows
@@ -1088,10 +1135,11 @@ def main():
                          and is_unresolved(r, wang_off)]
             targets = sorted(set(fresh) | set(retry))
             if not targets:
-                if not args.quiet:
+                n_complete += 1
+                if show_plan:
                     print(f"[skip] {kind} {n}: complete ({len(rows)} groups)")
                 continue
-            if not args.quiet:
+            if show_plan:
                 extra = f" ({len(retry)} of them unresolved b_W)" if retry else ""
                 print(f"[plan] {kind} {n}: {len(targets)}/{len(rows)} groups "
                       f"to compute{extra}")
@@ -1104,7 +1152,7 @@ def main():
         if only_status is not None:
             targets = [i for i in targets
                        if idx_to_row[i][status_off] in only_status]
-            if not args.quiet:
+            if show_plan:
                 print(f"[plan] {kind} {n}: {len(targets)} groups with stored "
                       f"status in {sorted(only_status)}")
             if not targets:
@@ -1113,17 +1161,29 @@ def main():
         for c in chunked(targets, args.chunk_size):
             tasks.append((n, c))
 
-    if args.lmfdb_perms and tasks:
+    if not args.quiet and not show_plan:
+        print(f"[plan] {sum(len(c) for _, c in tasks)} groups to "
+              f"{'verify' if args.verify else 'compute'} in "
+              f"{len({n for n, _ in tasks})} of the {len(degrees)} selected orders"
+              f" ({n_complete} of them complete)")
+
+    if use_lmfdb and tasks:
         # Ask the LMFDB about exactly the groups this run computes. Those
-        # with a "Perm" representation are built from it; the others are built
-        # from SmallGroup(n, i), or skipped for labels such as 2016.a.
+        # with a "Perm" (--lmfdb-perms) or "PC" (--lmfdb-pc) representation
+        # are built from it, the permutation representation first; the others
+        # are built from SmallGroup(n, i), or skipped for labels such as 2016.a.
+        kinds = " or ".join(k for k, on in [("permutation", args.lmfdb_perms),
+                                            ("pc", args.lmfdb_pc)] if on)
         wanted = [lab(n, i) for n, c in tasks for i in c]
-        print(f"[perm] fetching LMFDB permutation representations of "
+        print(f"[perm] fetching LMFDB {kinds} representations of "
               f"{len(wanted)} groups", flush=True)
-        perm_reps = fetch_lmfdb_perm_reps(wanted)
+        perm_reps = fetch_lmfdb_reps(wanted, perm=args.lmfdb_perms,
+                                     pc=args.lmfdb_pc)
         no_rep = [x for x in wanted
                   if x not in perm_reps and not is_small_group_label(x)]
+        n_pc = sum(rep[0] == "pc" for rep in perm_reps.values())
         print(f"[perm] {len(perm_reps)} of them have one"
+              + (f" ({n_pc} pc presentations)" if args.lmfdb_pc else "")
               + (f"; {len(no_rep)} groups such as {no_rep[0]} have none and "
                  f"are not in the small groups database, so they are skipped"
                  if no_rep else ""))
@@ -1133,9 +1193,10 @@ def main():
 
     unknown_labels = []
     if only_labels is not None:
+        selected = set(degrees)
         wanted = {x for x in only_labels
                   if x.split(sep, 1)[0].isdigit()
-                  and int(x.split(sep, 1)[0]) in degrees}
+                  and int(x.split(sep, 1)[0]) in selected}
         unknown_labels = sorted(wanted - known_labels)
         for x in unknown_labels:
             print(f"[warn] {x} (from {args.labels_file}) is not in any "
@@ -1496,21 +1557,59 @@ def chunked(seq, size):
         yield seq[i:i + size]
 
 
-def parse_degrees(spec):
-    """'1-47:32' -> [1..47] minus {32}; '12,16,18' -> [12,16,18]."""
+def parse_number(x):
+    """'1500' -> 1500; also powers such as '10^20' or '2^10'."""
+    x = x.strip()
+    if "^" in x:
+        base, exp = x.split("^")
+        return int(base) ** int(exp)
+    return int(x)
+
+
+def parse_order_spec(spec):
+    """'1-47:32' -> ([(1, 47)], [], {32}); '12,16,18' -> ([], [12, 16, 18],
+    set()). Returns (ranges, single numbers, excluded numbers)."""
     spec, _, excl = spec.partition(":")
-    excluded = {int(x) for x in excl.split(",") if x.strip()} if excl else set()
-    out = []
+    excluded = {parse_number(x) for x in excl.split(",") if x.strip()}
+    ranges, singles = [], []
     for part in spec.split(","):
         part = part.strip()
         if not part:
             continue
         if "-" in part:
             a, b = part.split("-")
-            out.extend(range(int(a), int(b) + 1))
+            ranges.append((parse_number(a), parse_number(b)))
         else:
-            out.append(int(part))
+            singles.append(parse_number(part))
+    return ranges, singles, excluded
+
+
+def parse_degrees(spec):
+    """'1-47:32' -> [1..47] minus {32}; '12,16,18' -> [12,16,18]."""
+    excluded = parse_order_spec(spec)[2]
+    out = []
+    for part in spec.partition(":")[0].split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-")
+            out.extend(range(parse_number(a), parse_number(b) + 1))
+        elif part:
+            out.append(parse_number(part))
     return [d for d in dict.fromkeys(out) if d not in excluded]
+
+
+def select_orders(spec, available):
+    """The orders in `available` (the orders that occur in the abstract data
+    file) that the spec asks for, in increasing order, and the orders the
+    spec names one by one that are not available. A range such as 10^4-10^20
+    is matched against the file, never stepped through."""
+    ranges, singles, excluded = parse_order_spec(spec)
+    wanted = set(singles)
+    picked = [n for n in sorted(available)
+              if n not in excluded
+              and (n in wanted or any(a <= n <= b for a, b in ranges))]
+    missing = sorted(n for n in wanted - set(available) if n not in excluded)
+    return picked, missing
 
 
 if __name__ == "__main__":

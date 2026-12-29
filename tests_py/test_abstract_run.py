@@ -55,6 +55,8 @@ class AbstractRunTests(unittest.TestCase):
         # A stand-in for lmfdb-lite: 2016.c has a permutation representation
         # (generators of rank 1 and 3 in degree 3), and so has 6.2 (rank 27 in
         # degree 5, the intransitive C6 = <(1,2)(3,4,5)>); 2016.a has none.
+        # 2016.a and 4.1 have pc presentations (made-up ones: the stub does
+        # not read them).
         self.fake_lmf = os.path.join(self.d, "fake_lmf")
         os.mkdir(self.fake_lmf)
         with open(os.path.join(self.fake_lmf, "lmf.py"), "w") as f:
@@ -64,8 +66,9 @@ class AbstractRunTests(unittest.TestCase):
                     def search(self, query, projection):
                         with open(os.environ["ARGV_LOG"], "a") as log:
                             print("LMFDB " + ",".join(query["label"]["$in"]), file=log)
-                        reps = {"2016.a": {"PC": {}},
+                        reps = {"2016.a": {"PC": {"pres": [3, -2, -3, -4]}},
                                 "2016.c": {"Perm": {"d": 3, "gens": [1, 3]}},
+                                "4.1": {"PC": {"pres": [2, -2, -2, 5]}},
                                 "6.2": {"Perm": {"d": 5, "gens": [27]}}}
                         return [{"label": x, "representations": reps[x]}
                                 for x in query["label"]["$in"] if x in reps]
@@ -130,11 +133,33 @@ class AbstractRunTests(unittest.TestCase):
         self.assertEqual(sorted(c.split()[1] for c in magma),
                          ["n:=2016", "n:=4", "n:=4", "n:=6"])
 
-        # Next time only 2016.a (no representation) is asked about, and skipped.
+        # Next time only 2016.a (no permutation representation) is asked
+        # about, and skipped.
         proc = self.run_parallel("--lmfdb-perms")
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertIn("Nothing to do", proc.stdout)
         self.assertIn("LMFDB 2016.a", self.magma_calls())
+
+    def test_lmfdb_pc(self):
+        proc = self.run_parallel("--lmfdb-pc", "--orders", "4,2016")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        # 2016.a comes from its pc presentation; 2016.c has none, so is skipped.
+        self.assertEqual(self.rows()[4:], [["2016", "2017", "2017", "1"], [N] * 4])
+        self.assertEqual(self.rows()[:2], [["4", "5", "5", "1"], ["4", "6", "6", "1"]])
+        calls = self.magma_calls()
+        self.assertEqual(sorted(c for c in calls if c.startswith("PERM")),
+                         [f"PERM {rp.LETTER_OFFSET + 1}|pc|3,-2,-3,-4",
+                          "PERM 1|pc|2,-2,-2,5"])
+        self.assertIn("2016.c have none", proc.stdout)
+
+    def test_lmfdb_perms_and_pc(self):
+        proc = self.run_parallel("--lmfdb-perms", "--lmfdb-pc", "--orders", "2016")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(self.rows()[4:], [["2016", "2017", "2017", "1"],
+                                           ["2016", "2019", "2019", "1"]])
+        self.assertEqual(sorted(c for c in self.magma_calls() if c.startswith("PERM")),
+                         [f"PERM {rp.LETTER_OFFSET + 1}|pc|3,-2,-3,-4",
+                          f"PERM {rp.LETTER_OFFSET + 3}|3|1,3,2;2,3,1"])
 
     def test_lmfdb_perms_verify(self):
         # --verify recomputes 6.1 from the LMFDB data; the stub's b_T = 7
@@ -155,6 +180,24 @@ class AbstractRunTests(unittest.TestCase):
         proc = self.run_parallel("--orders", "6", "--retry-unresolved")
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(self.rows()[3], ["6", "8", "8", "1"])
+
+    def test_order_ranges_visit_only_orders_in_the_file(self):
+        proc = self.run_parallel("--orders", "5-10^20", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertNotIn("[warn]", proc.stdout)
+        self.assertIn("[plan] order 6: 1/2 groups to compute", proc.stdout)
+        self.assertIn("1 groups would be computed", proc.stdout)
+        # An order named on its own that has no groups is still reported.
+        proc = self.run_parallel("--orders", "5,6", "--dry-run")
+        self.assertIn("[warn] order 5: no groups", proc.stdout)
+
+    def test_select_orders(self):
+        self.assertEqual(rp.parse_number("10^20"), 10 ** 20)
+        self.assertEqual(rp.select_orders("10^4-10^20,7:46112",
+                                          [5, 7, 10 ** 4, 46112, 46128, 10 ** 21]),
+                         ([7, 10 ** 4, 46128], []))
+        self.assertEqual(rp.select_orders("6,8,9", [6, 8]), ([6, 8], [9]))
+        self.assertEqual(rp.parse_degrees("1-5:3"), [1, 2, 4, 5])
 
     def test_labels_file(self):
         labels = os.path.join(self.d, "labels.txt")

@@ -15,9 +15,10 @@
 //
 //     magma -b n:=96 idxfile:=idx.txt outfile:=out.txt compute_prp_abstract.m
 //
-// Groups that are not in the small groups database (labels such as 2888.m)
-// come with an explicit permutation representation in permfile:=path (see
-// ReadPermReps in lib/driver.m).
+// Groups from the LMFDB data (run_parallel.py --lmfdb-perms / --lmfdb-pc),
+// including those that are not in the small groups database (labels such as
+// 2888.m), come with a permutation representation or a pc presentation in
+// permfile:=path (see ReadPermReps in lib/driver.m).
 
 load "lib/records.m";
 load "lib/splitting.m";

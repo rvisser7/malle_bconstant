@@ -100,10 +100,13 @@ SmallGroupForPrp := function(n, i)
     return P;
 end function;
 
-// Explicit permutation representations from the LMFDB, written by
-// run_parallel.py --abstract --lmfdb-perms. One line per group,
+// Representations from the LMFDB, written by run_parallel.py --abstract
+// --lmfdb-perms / --lmfdb-pc. One line per group, either a permutation
+// representation or the integers of a pc presentation (the LMFDB's
+// representations["PC"]["pres"], as read by PCGroup):
 //
 //     index|degree|images of generator 1;images of generator 2;...
+//     index|pc|q1,q2,q3,...
 //
 // where the index is the SmallGroup id for a label n.i and 10^12 + k for a
 // label such as 2888.m (whose suffix is the k-th of a, ..., z, aa, ab, ...).
@@ -112,21 +115,34 @@ ReadPermReps := function(path)
     for ln in Split(Read(path), "\n") do
         if #ln eq 0 then continue; end if;
         fields := Split(ln, "|");
-        if #fields ne 3 then error "bad permutation representation line: " cat ln; end if;
-        A[StringToInteger(fields[1])] := < StringToInteger(fields[2]),
-            [ [ StringToInteger(x) : x in Split(g, ",") ] : g in Split(fields[3], ";") ] >;
+        if #fields ne 3 then error "bad representation line: " cat ln; end if;
+        if fields[2] eq "pc" then
+            // degree 0 marks a pc presentation
+            A[StringToInteger(fields[1])] := < 0,
+                [ StringToInteger(x) : x in Split(fields[3], ",") ] >;
+        else
+            A[StringToInteger(fields[1])] := < StringToInteger(fields[2]),
+                [ [ StringToInteger(x) : x in Split(g, ",") ] : g in Split(fields[3], ";") ] >;
+        end if;
     end for;
     return A;
 end function;
 
-// The group of order n given by R = < degree, images of the generators >.
-// It need not be transitive: the prp b-constants depend only on the abstract
-// group. ("rep" is a reserved word in Magma.)
+// The group of order n given by R = < degree, images of the generators >,
+// or by R = < 0, pc presentation > (a GrpPC, used as it is). A permutation
+// group need not be transitive: the prp b-constants depend only on the
+// abstract group. ("rep" is a reserved word in Magma.)
 PermRepForPrp := function(n, R)
-    S := Sym(R[1]);
-    G := sub< S | [ S ! g : g in R[2] ] >;
+    if R[1] eq 0 then
+        G := PCGroup(R[2]);
+        kind := "pc presentation";
+    else
+        S := Sym(R[1]);
+        G := sub< S | [ S ! g : g in R[2] ] >;
+        kind := "permutation representation";
+    end if;
     if #G ne n then
-        error Sprintf("the permutation representation has order %o, not %o", #G, n);
+        error Sprintf("the %o has order %o, not %o", kind, #G, n);
     end if;
     return G;
 end function;
