@@ -105,10 +105,73 @@ class FillTests(unittest.TestCase):
         self.assertEqual(self.fill(*blank, args=["--labels", "both"]), (1, filled))
         self.assertIn("[LABEL CONFLICT] 6T2: LMFDB says 6.2, Magma says 6.1", self.output)
 
+    def test_conflict_between_transitive_groups_without_row(self):
+        # 6T2 and 9T1 disagree, and their abstract group 9.1 has no row
+        self.write("degree6.txt", "|".join(rp.COLUMNS), "types",
+                   "6T2|1|1|1|0|2|3|3|1")
+        with mock.patch.dict(LMFDB, {(6, 2): "9.1"}):
+            code, _ = self.fill(*self.blank)
+        self.assertEqual(code, 1)
+        self.assertIn("[CONFLICT] 9.1: 6T2 has 2/3/3/1, 9T1 has 2/2/2/0", self.output)
+
     def test_conflicting_row_is_left_alone(self):
         self.assertEqual(self.fill("4.1|2|4|4|1", f"6.1|{N}|{N}|{N}|{N}",
                                    args=["--labels", "magma"]),
                          (1, ["4.1|2|4|4|1", "6.1|2|2|2|0"]))
+
+
+class FillTransitiveTests(unittest.TestCase):
+    """--fill transitive: the degree files from data.txt and each other."""
+
+    setUp, write, fill = FillTests.setUp, FillTests.write, FillTests.fill
+
+    def degree_rows(self, n):
+        with open(os.path.join(self.dir, f"degree{n}.txt")) as f:
+            return f.read().splitlines()[3:]
+
+    def test_fill_from_abstract_file(self):
+        # 3T2 is 6.1 for Magma; data.txt has 6.1, e.g. from run_parallel --abstract
+        rows = ["4.1|2|3|3|1", f"6.1|2|5|{N}|4"]
+        # 6T2 (also 6.1 for Magma) has 2|2|2|0, which disagrees with data.txt,
+        # so 6.1 is reported and neither 3T2 nor 6T2 changes.
+        for dry in (["--dry-run"], []):
+            self.assertEqual(self.fill(*rows, args=["--labels", "magma", "--fill",
+                                                    "transitive", *dry]), (1, rows))
+            self.assertIn("[CONFLICT] 6.1", self.output)
+            self.assertEqual(self.degree_rows(3), [f"3T2|1|1|1|0|{N}|{N}|{N}|{N}"])
+            self.assertEqual(self.degree_rows(6), ["6T2|1|1|1|0|2|2|2|0"])
+        # Without the conflicting 6T2, 3T2 gets the values of data.txt.
+        self.write("degree6.txt", "|".join(rp.COLUMNS), "types",
+                   f"6T2|1|1|1|0|{N}|{N}|{N}|{N}")
+        self.assertEqual(self.fill(*rows, args=["--labels", "magma", "--fill",
+                                                "transitive", "--dry-run"]), (0, rows))
+        self.assertEqual(self.degree_rows(3), [f"3T2|1|1|1|0|{N}|{N}|{N}|{N}"])
+        self.assertEqual(self.fill(*rows, args=["--labels", "magma", "--fill",
+                                                "transitive"]), (0, rows))
+        self.assertEqual(self.degree_rows(3), [f"3T2|1|1|1|0|2|5|{N}|4"])
+        self.assertEqual(self.degree_rows(6), [f"6T2|1|1|1|0|2|5|{N}|4"])
+
+    def test_fill_from_data_and_other_degrees(self):
+        # With the LMFDB labels 3T2 is 6.1, which only data.txt knows; 6T2 is
+        # 6.2, whose row in data.txt is blank. data.txt is not written.
+        rows = ["6.1|2|5|5|1", f"6.2|{N}|{N}|{N}|{N}"]
+        self.assertEqual(self.fill(*rows, args=["--fill", "transitive"]), (0, rows))
+        self.assertEqual(self.degree_rows(3), ["3T2|1|1|1|0|2|5|5|1"])
+        self.assertEqual(self.degree_rows(6), ["6T2|1|1|1|0|2|2|2|0"])
+        self.assertIn("degree files: 1 rows filled or updated", self.output)
+
+    def test_fill_both(self):
+        rows = ["6.1|2|5|5|1", f"6.2|{N}|{N}|{N}|{N}"]
+        self.assertEqual(self.fill(*rows, args=["--fill", "both"]),
+                         (0, ["6.1|2|5|5|1", "6.2|2|2|2|0"]))
+        self.assertEqual(self.degree_rows(3), ["3T2|1|1|1|0|2|5|5|1"])
+
+    def test_unknown_b_W_is_filled(self):
+        self.write("degree4.txt", "|".join(rp.COLUMNS), "types",
+                   f"4T1|1|1|1|0|2|3|{N}|4")
+        self.assertEqual(self.fill("4.1|2|3|3|1", args=["--fill", "transitive"]),
+                         (0, ["4.1|2|3|3|1"]))
+        self.assertEqual(self.degree_rows(4), ["4T1|1|1|1|0|2|3|3|1"])
 
 
 class IdentifyGroupsTests(unittest.TestCase):
